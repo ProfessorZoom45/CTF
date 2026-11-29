@@ -377,11 +377,11 @@ function getLocalPhaseCopy(phase) {
     turnStart: 'Resolve start-of-turn effects, then go to Draw.',
     draw: 'Draw one card from your Main Deck. If the deck is empty, skip the draw and keep playing.',
     ignition: 'Handle any revives, upkeep, or per-turn effects before you play cards.',
-    action: 'Select a card in your hand, then choose a zone or an action. Continue when you’re ready to leave this phase.',
+    action: 'Play cards from your hand or flip an eligible Set Catalyst face-up in Pressure position. A Catalyst must wait until a later turn after it was Set or Spawned.',
     battle: GS._p1BattleSkipPending
       ? 'The first player skips Battle on their first turn. Continue to Resolution.'
       : 'Attack with a Catalyst in Pressure position. A direct attack usually requires an empty opposing field.',
-    resolution: 'You may change the position of one eligible Catalyst that did not attack.',
+    resolution: 'You may flip or change the position of an eligible Catalyst that did not attack.',
     end: 'Choose Extraction, Rescue, Destroy Trick, or free End Turn. Discard to seven if needed before the turn passes.'
   }[phase];
 }
@@ -1538,9 +1538,7 @@ function isPalmNeedingManualChoice(card) {
     "aoshi's commands",
     'reverse blade sword',
     'ultimate price',
-    'curse of the flame ghost',
-    'phoenix soul',
-    'rapier'
+    'phoenix soul'
   ].includes(name);
 }
 
@@ -1561,6 +1559,17 @@ function chooseForgeTrickTarget(card, onReady) {
 
 function preparePalmActivation(card, sourceCtx, onReady) {
   if (card?.practiceNote) return chooseForgeTrickTarget(card, onReady);
+  if (getEquipPalmSpec(card)) {
+    const zones = getEquipPalmTargets(GS, myPlayer);
+    if (!zones.length) return showToast('Choose a face-up Catalyst you control that can take another Equip.');
+    const player = GS.players[myPlayer];
+    return openChoiceModal(displayCardName(card), 'Choose one face-up Catalyst to equip.', zones.map(zone => ({
+      label: `C${zone + 1} — ${displayCardName(getCard(player.catalysts[zone].cardId))}`
+    })), index => {
+      closeChoiceModal();
+      onReady({targetZone:zones[index]});
+    });
+  }
   if (!card || !isPalmNeedingManualChoice(card)) return onReady(null);
   const me = GS.players[myPlayer];
   const opp = GS.players[1 - myPlayer];
@@ -1607,9 +1616,6 @@ function preparePalmActivation(card, sourceCtx, onReady) {
       closeChoiceModal();
       onReady({ deckIdx: targets[pickIdx].idx });
     });
-  }
-  if (name === 'curse of the flame ghost' || name === 'rapier') {
-    return chooseZone(card.name, 'Choose your Catalyst to equip.', ownCats, x => ({ label: `Zone C${x.zone + 1} — ${x.card?.name || 'Unknown'}`, meta: `Pressure ${x.card?.pr || 0} · Counter Pressure ${x.card?.cp || 0}` }));
   }
   if (name === 'phoenix soul') {
     const fireVoid = me.void.map((id, idx) => ({ idx, card: getCard(id) })).filter(x => x.card && x.card.cardType === 'Catalyst' && cardHasAlignment(x.card, 'Fire'));
@@ -1921,11 +1927,32 @@ function startActivatePalm() {
   const c = getCard(GS.players[myPlayer].hand[selectedHandIdx]);
   if (!c || c.cardType !== 'Palm Trick') return showToast('Selected card is not a Palm Trick.');
   const handIdx = selectedHandIdx;
-  preparePalmActivation(c, { handIdx }, (manual) => {
-    const result = activatePalmTrick(GS, myPlayer, handIdx, manual);
+  preparePalmActivation(c, { handIdx }, manual => playPalmFromHand(handIdx, manual));
+}
+
+function playPalmFromHand(handIdx, manual) {
+  const result = activatePalmTrick(GS, myPlayer, handIdx, manual);
+  if (!result.ok) return showToast(result.msg);
+  sendAction({ type:'activatePalmTrick', player:myPlayer, handIdx, manual });
+  selectedHandIdx = -1;
+  renderAll();
+}
+
+function getSetPalmZones() {
+  if (isZeroDegreesLockActive(GS)) return [];
+  return GS.players[myPlayer].tricks.flatMap((slot, zone) =>
+    slot?.faceDown && !slot.isLibra && slot.setTurn !== GS.turn && getCard(slot.cardId)?.cardType === 'Palm Trick' ? [zone] : []);
+}
+
+function startActivateSetPalm(zone) {
+  if (!getSetPalmZones().includes(zone)) return showToast('Choose one of your set Palm Tricks.');
+  const card = getCard(GS.players[myPlayer].tricks[zone].cardId);
+  preparePalmActivation(card, { zoneIdx:zone, source:'set' }, manual => {
+    const result = activateSetPalmTrick(GS, myPlayer, zone, manual);
     if (!result.ok) return showToast(result.msg);
-    sendAction({ type: 'activatePalmTrick', player: myPlayer, handIdx, manual });
+    sendAction({ type:'activateSetPalmTrick', player:myPlayer, zone, manual });
     selectedHandIdx = -1;
+    selectedFieldZone = null;
     renderAll();
   });
 }
@@ -2134,7 +2161,7 @@ function getLegalActionsList() {
     if (me.hand.some(id => ['Palm Trick','Concealed Trick','Counter Trick','Field Trick'].includes(getCard(id)?.cardType))) items.push({ label: 'Set / play Trick', tone: '' });
     if (getLibraScales(GS, myPlayer)) items.push({ label: 'Libra Spawn', tone: '' });
     if (getAvailableFusionSummons(GS, myPlayer).length) items.push({ label: 'Fusion Spawn', tone: '' });
-    if (me.catalysts.some((c, i) => c && !me.posChanged.has(i) && !me.summonedThisTurn.has(i))) items.push({ label: 'Change position', tone: '' });
+    if (getCatalystPositionActions().length) items.push({ label: 'Flip or change position', tone: '' });
     if (!items.length) items.push({ label: 'Continue phase', tone: 'warn' });
     return items;
   }
@@ -2229,7 +2256,8 @@ function getHelperCopy() {
     if (selected && isWatchModeEnabled()) return 'A hidden hand card is selected. Use the board to place or activate it without showing its contents on screen.';
     if (selected?.cardType === 'Catalyst') return 'Selected Catalyst: click an empty Catalyst Zone to Normal Spawn. Level 5–6 needs 1 Tribute. Level 7+ needs 2 Tributes.';
     if (selected?.cardType === 'Field Trick') return 'Selected Field Trick: click your Field slot to set it. Overwriting an active Field Trick now asks for confirmation.';
-    if (selected?.cardType === 'Palm Trick') return 'Selected Palm Trick: activate it from hand with the Palm button. Patch 9 adds scripted Palm resolution for supported cards.';
+    if (getEquipPalmSpec(selected)) return 'Selected Equip Trick: choose a face-up Catalyst you control and leave a central Trick Zone open.';
+    if (selected?.cardType === 'Palm Trick') return 'Selected Palm Trick: activate it from your hand or set it in an open central Trick Zone.';
     if (selected?.cardType === 'Catalyst') return 'Selected Catalyst: click an empty Catalyst Zone to Normal Spawn, or click a Libra Zone with a Normal Catalyst to place a Scale.';
     if (selected) return 'Selected Concealed/Counter Trick: click an open Trick Zone to set it face-down.';
     return 'No card selected. You can spawn once, set tricks, activate supported scripted effects, or rotate one Catalyst that was not spawned this turn.';
@@ -2245,6 +2273,15 @@ function getHelperCopy() {
 
 function getLocalChainResponses() {
   return isZeroDegreesLockActive(GS) ? [] : getRespondableTricks(GS, myPlayer);
+}
+
+function getCatalystPositionActions() {
+  return GS.players[myPlayer].catalysts.flatMap((slot, zone) => {
+    if (!slot || getCatalystPositionChangeError(GS, myPlayer, zone)) return [];
+    const label = slot.faceDown ? `Flip C${zone + 1} Face Up`
+      : `Change C${zone + 1} to ${slot.position === 'atk' ? 'Counter Pressure' : 'Pressure'}`;
+    return [{ label, zone, run:() => doCatalystPositionChange(zone) }];
+  });
 }
 
 function getLocalNextStep() {
@@ -2280,17 +2317,41 @@ function getLocalNextStep() {
         if (!isWatchModeEnabled()) {
           if (selected.cardType === 'Catalyst') guide.copy = 'Place the selected Catalyst in an open Catalyst Zone. Higher levels may require Tributes.';
           if (selected.cardType === 'Field Trick') guide.copy = 'Choose your Field slot to play the selected Field Trick.';
-          if (selected.cardType === 'Palm Trick') guide.copy = 'Activate the selected Palm Trick, or set it in an open Trick Zone.';
+          if (selected.cardType === 'Palm Trick') guide.copy = getEquipPalmSpec(selected)
+            ? 'Choose a face-up Catalyst to equip, or set this card in an open central Trick Zone.'
+            : 'Activate the selected Palm Trick, or set it in an open Trick Zone.';
           if (['Counter Trick','Concealed Trick'].includes(selected.cardType)) guide.copy = 'Set the selected Trick in an open Trick Zone.';
         }
         if (selected.cardType === 'Palm Trick' && !isZeroDegreesLockActive(GS)) {
-          guide.actions.push({label:'Activate Selected Trick', run:startActivatePalm, primary:true});
+          guide.actions.push({label:getEquipPalmSpec(selected) ? 'Equip Selected Trick' : 'Activate Selected Trick', run:startActivatePalm, primary:true});
         }
         if (selected.cardType === 'Catalyst' && selected.level >= 1 && selected.level <= 4 &&
             !player.normalSummonUsed && player.catalysts.some(slot => !slot)) {
           guide.actions.push({label:'Set Selected Card Face Down', run:startSetCatalyst});
         }
         guide.actions.push({label:'Clear Selection', run:cancelSelection});
+      }
+      for (const zone of getSetPalmZones()) {
+        const chosen = selectedFieldZone?.type === 'trick' && selectedFieldZone.zone === zone;
+        guide.actions.push({label:`Flip Set Palm in T${zone + 1}`, run:() => startActivateSetPalm(zone), primary:chosen});
+        if (chosen) guide.copy = 'Flip and activate the selected Palm Trick. An Equip Trick will ask for its Catalyst.';
+      }
+      const selectedTrick = selectedFieldZone?.type === 'trick' && player.tricks[selectedFieldZone.zone];
+      if (selectedTrick?.faceDown && selectedTrick.setTurn === GS.turn && getCard(selectedTrick.cardId)?.cardType === 'Palm Trick') {
+        guide.copy = 'You can flip this Palm Trick during a later Action Phase.';
+      }
+      if (!selected) {
+        if (player.fieldTrick?.faceDown) guide.actions.push({label:'Activate Set Field Trick', run:flipMyFieldTrick});
+        guide.actions.push(...getCatalystPositionActions());
+        if (selectedFieldZone?.type === 'cat') {
+          const zone = selectedFieldZone.zone;
+          const slot = player.catalysts[zone];
+          if (slot) {
+            const error = getCatalystPositionChangeError(GS, myPlayer, zone);
+            if (error) guide.copy = error;
+            else if (slot.faceDown) guide.copy = `Flip C${zone + 1} face-up in Pressure position.`;
+          }
+        }
       }
       guide.actions.push({...advance('Continue to Battle'), primary:!selected});
       break;
@@ -2311,10 +2372,7 @@ function getLocalNextStep() {
       }
       break;
     case 'resolution':
-      player.catalysts.forEach((slot, zone) => {
-        if (!slot || slot.attackedThisTurn || player.posChanged?.has(zone)) return;
-        guide.actions.push({label:`Change C${zone + 1} to ${slot.position === 'atk' ? 'Counter Pressure' : 'Pressure'}`, run:() => doResolutionFlipPosition(zone)});
-      });
+      guide.actions.push(...getCatalystPositionActions());
       guide.actions.push(advance('Continue to End'));
       break;
     case 'end':
@@ -2627,6 +2685,10 @@ function renderFieldCard(card, slot, isOpp, mini = false, playerIdx = null, zone
   const selectedClass = (!isOpp && selectedFieldZone && ((selectedFieldZone.type === 'cat' && playerIdx === myPlayer && zoneIdx === selectedFieldZone.zone) || (selectedFieldZone.type === 'trick' && playerIdx === myPlayer && zoneIdx === selectedFieldZone.zone))) ? ' selected' : '';
   const visibleName = hidePrivate ? (isCat ? 'Face-Down Catalyst' : 'Set Trick') : escapePlayHtml(displayCardName(card));
   const visibleType = hidePrivate ? (isCat ? 'Hidden Catalyst' : 'Hidden Trick') : card.cardType;
+  const equipped = !hidePrivate && slot.equippedTo
+    ? GS.players.flatMap(player => player.catalysts).find(catalyst => catalyst?._equipTargetId === slot.equippedTo)
+    : null;
+  const equipText = equipped ? ' · Equipped to ' + escapePlayHtml(displayCardName(getCard(equipped.cardId))) : '';
   const ariaLabel = hidePrivate ? `${visibleName} — hidden in Watch Mode` : visibleName;
   const posBadge = isCat ? (() => {
     if (slot.faceDown) return '<div class="fc-pos fc-pos-fd">FACE-DOWN</div>';
@@ -2638,7 +2700,7 @@ function renderFieldCard(card, slot, isOpp, mini = false, playerIdx = null, zone
     <div class="fc-bar" style="background:${color}"></div>
     ${posBadge}
     <div class="fc-name">${visibleName}</div>
-    ${isCat ? `<div class="fc-stats">${shownPr}/${shownCp}${statusBits.length ? ' · ' + statusBits.join(' · ') : ''}</div>` : (!mini ? `<div class="fc-stats">${visibleType}</div>` : '')}
+    ${isCat ? `<div class="fc-stats">${shownPr}/${shownCp}${statusBits.length ? ' · ' + statusBits.join(' · ') : ''}</div>` : (!mini ? `<div class="fc-stats">${visibleType}${equipText}</div>` : '')}
   </div>`;
 }
 
@@ -2756,10 +2818,16 @@ function renderActions(isMyTurn) {
       if (selected.level >= 1 && selected.level <= 4) html += '<button class="act-btn act-btn-ghost" onclick="startSetCatalyst()">Set Catalyst Face-Down (CP)</button>';
     }
     if (selected?.cardType === 'Palm Trick') html += `<button class="act-btn act-btn-fire" onclick="startActivatePalm()">Activate Palm</button>`;
-    const setPalmZones = GS.players[myPlayer].tricks.map((t,i)=>({t,i})).filter(x => x.t && x.t.faceDown && !x.t.isLibra && getCard(x.t.cardId)?.cardType === 'Palm Trick');
-    if (setPalmZones.length) html += `<button class="act-btn act-btn-blue" onclick="showToast('Click your set Palm Trick to flip and activate it.')">Flip Set Palm</button>`;
+    for (const zone of getSetPalmZones()) {
+      html += `<button class="act-btn act-btn-blue" onclick="startActivateSetPalm(${zone})">Flip Set Palm in T${zone + 1}</button>`;
+    }
     if (GS.players[myPlayer].fieldTrick?.faceDown) html += `<button class="act-btn act-btn-blue" onclick="flipMyFieldTrick()">Activate Set Field Trick</button>`;
     const activeField = GS.players[myPlayer].fieldTrick ? getCard(GS.players[myPlayer].fieldTrick.cardId) : null;
+    if (!selected) {
+      for (const { label, zone } of getCatalystPositionActions()) {
+        html += `<button class="act-btn act-btn-blue" onclick="doCatalystPositionChange(${zone})">${label}</button>`;
+      }
+    }
     if (activeField && !GS.players[myPlayer].fieldTrick.faceDown && /road to greatness/i.test(activeField.name || '') && Number(GS.players[myPlayer].fieldTrick.counters || 0) >= 2) html += `<button class="act-btn act-btn-blue" onclick="startRoadToGreatnessSearch()">Road To Greatness Search</button>`;
     const aceOnField = GS.players[myPlayer].catalysts.some(slot => slot && /ace the great/i.test(getCard(slot.cardId)?.name || ''));
     if (aceOnField) html += `<button class="act-btn act-btn-purple" onclick="startUseAceCopy()">Use Ace The Great</button>`;
@@ -2798,26 +2866,11 @@ function renderActions(isMyTurn) {
       html += `<button class="act-btn act-btn-red" onclick="cancelAttack()">Cancel Attack</button>`;
     }
   } else if (phase === 'resolution') {
-    // Patch v3.2: Resolution Phase is a manual stop. Player may flip the
-    // position of ONE Catalyst that did NOT attack this turn (subject to the
-    // existing 1-position-change-per-turn limit). Then Continue.
-    const me = GS.players[myPlayer];
-    const eligibleZones = [];
-    if (me && Array.isArray(me.catalysts)) {
-      me.catalysts.forEach((slot, z) => {
-        if (!slot) return;
-        if (slot.attackedThisTurn) return;
-        if (me.posChanged && me.posChanged.has(z)) return;
-        eligibleZones.push({ z, slot });
-      });
-    }
-    if (eligibleZones.length) {
-      html += `<div style="font-size:.65rem;color:var(--cream);margin-bottom:4px">Optional: change ONE non-attacking Catalyst's position.</div>`;
-      eligibleZones.forEach(({ z, slot }) => {
-        const cardName = (typeof getCard === 'function' && getCard(slot.cardId)?.name) || `Zone ${z+1}`;
-        const flipTo = (slot.position === 'atk') ? 'Defense' : 'Attack';
-        html += `<button class="act-btn act-btn-blue" onclick="doResolutionFlipPosition(${z})">Flip ${cardName} → ${flipTo}</button>`;
-      });
+    const positions = getCatalystPositionActions();
+    if (positions.length) {
+      for (const { label, zone } of positions) {
+        html += `<button class="act-btn act-btn-blue" onclick="doCatalystPositionChange(${zone})">${label}</button>`;
+      }
     } else {
       html += `<div style="font-size:.65rem;color:var(--ash);margin-bottom:4px">No Catalysts eligible for position change.</div>`;
     }
@@ -2985,6 +3038,10 @@ async function zoneClick(player, type, zone) {
     const cardId = GS.players[myPlayer].hand[selectedHandIdx];
     const card = getCard(cardId);
 
+    if (type === 'cat' && getEquipPalmSpec(card) && GS.players[myPlayer].catalysts[zone]) {
+      return playPalmFromHand(selectedHandIdx, {targetZone:zone});
+    }
+
     if (type === 'cat' && card && card.cardType === 'Catalyst') {
       const handIdx = selectedHandIdx;
       if (/serpent/i.test(card.name || '')) {
@@ -3056,47 +3113,13 @@ async function zoneClick(player, type, zone) {
     }
   }
 
-  // Activate set Palm Trick / flip set Field Trick during Action Phase
-  if (player === 'me' && type === 'trick' && GS.phaseName === 'action' && selectedHandIdx < 0) {
-    const slot = GS.players[myPlayer].tricks[zone];
-    if (slot && slot.faceDown && !slot.isLibra) {
-      const c = getCard(slot.cardId);
-      if (c && c.cardType === 'Palm Trick') {
-        preparePalmActivation(c, { zoneIdx: zone, source: 'set' }, (manual) => {
-          const result = activateSetPalmTrick(GS, myPlayer, zone, manual);
-          if (result.ok) {
-            sendAction({ type: 'activateSetPalmTrick', player: myPlayer, zone, manual });
-          } else {
-            showToast(result.msg);
-          }
-          renderAll();
-        });
-        return;
-      }
-    }
-  }
-
-
-  // Change position (click own catalyst during Action Phase)
-  if (player === 'me' && type === 'cat' && GS.phaseName === 'action' && selectedHandIdx < 0) {
-    const cat = GS.players[myPlayer].catalysts[zone];
-    if (cat) {
-      const result = changePosition(GS, myPlayer, zone);
-      if (result.ok) {
-        sendAction({ type: 'changePosition', player: myPlayer, zone });
-      } else {
-        showToast(result.msg);
-      }
-      renderAll();
-    }
-  }
 }
 
 async function doAdvance() {
   if (GS.activePlayer !== myPlayer) return;
   if (GS.phaseName === 'action') {
     const me = GS.players[myPlayer];
-    const hasSetPalm = me.tricks.some(t => t && t.faceDown && !t.isLibra && getCard(t.cardId)?.cardType === 'Palm Trick');
+    const hasSetPalm = getSetPalmZones().length > 0;
     if ((selectedHandIdx >= 0 || !me.normalSummonUsed || hasSetPalm)) {
       if (!await ctfConfirm('You may still have playable actions. Leave Action Phase anyway?', 'Leave Action Phase?')) return;
     }
@@ -3127,24 +3150,21 @@ function doDrawPhaseClick() {
   renderAll();
 }
 
-// ─── Patch v3.2: Resolution Phase position-flip handler ───────────────────
-function doResolutionFlipPosition(zoneIdx) {
-  if (!GS || GS.activePlayer !== myPlayer) return;
-  if (GS.phaseName !== 'resolution') return;
-  if (typeof changeCatalystPositionInResolution !== 'function') {
-    showToast('Resolution position-change handler not loaded.');
-    return;
-  }
-  const r = changeCatalystPositionInResolution(GS, myPlayer, zoneIdx);
-  if (!r.ok) { showToast(r.msg || 'Cannot change position.'); return; }
-  sendAction({ type: 'resolutionFlipPosition', zoneIdx });
+function doCatalystPositionChange(zoneIdx) {
+  const phase = GS?.phaseName;
+  if (phase !== 'action' && phase !== 'resolution') return;
+  const result = phase === 'resolution' ? changeCatalystPositionInResolution(GS, myPlayer, zoneIdx)
+    : changePosition(GS, myPlayer, zoneIdx);
+  if (!result.ok) return showToast(result.msg);
+  sendAction(phase === 'resolution'
+    ? { type:'resolutionFlipPosition', player:myPlayer, zoneIdx }
+    : { type:'changePosition', player:myPlayer, zone:zoneIdx });
   renderAll();
 }
 
 // ─── Patch v3.2: Expose for inline onclick handlers ───────────────────────
 if (typeof window !== 'undefined') {
   window.doDrawPhaseClick = doDrawPhaseClick;
-  window.doResolutionFlipPosition = doResolutionFlipPosition;
 }
 
 function enterAttackMode() {

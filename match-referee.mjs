@@ -20,7 +20,7 @@ const refereeRules = new Script(`
     clone(state) { return deserializeState(serializeState(state)); },
     advancePhase, handleDrawPhaseClick, normalSummon, setCatalyst, setTrick,
     declareAttack, passChain, queueConcealedResponse, endPhaseAction,
-    discardForHandLimit, changeCatalystPositionInResolution, finishDuel,
+    discardForHandLimit, changeCatalystPositionInResolution, getCatalystPositionChangeError, finishDuel,
     placeLibraScale, libraSummon, fusionSummon, activatePalmTrick,
     activateSetPalmTrick, activateSetFieldTrick, getEligibleCatalysts,
     getEligibleBoxTargets, getRespondableTricks, getEffectivePressure,
@@ -227,6 +227,8 @@ export class PrivateDuel {
     const ownPriority = view.prioritySeat === seat && !view.result;
     view.choices = {
       normalSpawn:ownPriority && this.#rules.canNormalSummon(state,seat),
+      positionChanges:ownPriority && view.phase === 'resolution'
+        ? Array.from(state.players[seat].catalysts.keys()).filter(zone => !this.#rules.getCatalystPositionChangeError(state,seat,zone)) : [],
       payWith:ownPriority && view.phase === 'end' ? Array.from(this.#rules.getEligibleCatalysts(state,seat)) : [],
       extract:ownPriority && view.phase === 'end' ? Array.from(this.#rules.getEligibleBoxTargets(state,seat,'extraction')) : [],
       rescue:ownPriority && view.phase === 'end' ? Array.from(this.#rules.getEligibleBoxTargets(state,seat,'rescue')) : [],

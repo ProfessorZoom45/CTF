@@ -549,7 +549,10 @@
         return recoil > 0 ? `At current values, this attack risks ${recoil} Chi before responses or effects.` : '';
       }});
     }
-    if (phase === 'resolution') prompt('Change Catalyst Position','resolutionFlipPosition',[selector('zoneIdx','Your Catalyst',occupied)]);
+    if (phase === 'resolution') {
+      const available = occupied.filter(item => !choices.positionChanges || choices.positionChanges.includes(item.value));
+      prompt('Change Catalyst Position','resolutionFlipPosition',[selector('zoneIdx','Your Catalyst',available)]);
+    }
     if (phase === 'end') {
       simple('End Turn',{type:'endPhaseAction',action:'endTurn'},true);
       const payment = selector('sacrificeZone','Catalyst you own and control',occupied.filter(item=>choices.payWith.includes(item.value)));

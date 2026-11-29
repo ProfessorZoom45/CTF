@@ -388,12 +388,17 @@ function cardMatchesCanonicalName(card, target) {
   return canonicalScriptName(card && card.name) === canonicalScriptName(target);
 }
 
-function slotHasAlignment(slot, card, token) {
+function slotHasAlignment(slot, card, token, state) {
+  if (state && getAttachedPalmTricks(state, slot).some(trick => trick.equipEffect === 'curseFlameGhost')) {
+    return normalizeNameToken(token) === 'fire';
+  }
   if (slot && slot._forcedAlignment && normalizeNameToken(slot._forcedAlignment) === normalizeNameToken(token)) return true;
   return cardHasAlignment(card, token);
 }
 
-function slotHasKind(slot, card, token) {
+function slotHasKind(slot, card, token, state) {
+  if (state && normalizeNameToken(token) === 'vampire' &&
+      getAttachedPalmTricks(state, slot).some(trick => trick.equipEffect === 'curseFlameGhost')) return true;
   if (slot && Array.isArray(slot._bonusKinds) && slot._bonusKinds.some(k => normalizeNameToken(k) === normalizeNameToken(token))) return true;
   return cardHasKind(card, token);
 }
@@ -2270,12 +2275,12 @@ function auraAppliesToTargetPlayer(sourcePlayerIdx, targetPlayerIdx, eff) {
   return true;
 }
 
-function auraMatchesTarget(slot, slotCard, eff) {
+function auraMatchesTarget(state, slot, slotCard, eff) {
   if (!slotCard) return false;
-  if (eff.targetKind && !slotHasKind(slot, slotCard, eff.targetKind)) return false;
-  if (Array.isArray(eff.targetKindsAny) && eff.targetKindsAny.length && !eff.targetKindsAny.some(k => slotHasKind(slot, slotCard, k))) return false;
-  if (eff.targetAlignment && !slotHasAlignment(slot, slotCard, eff.targetAlignment)) return false;
-  if (Array.isArray(eff.targetAlignmentsAny) && eff.targetAlignmentsAny.length && !eff.targetAlignmentsAny.some(a => slotHasAlignment(slot, slotCard, a))) return false;
+  if (eff.targetKind && !slotHasKind(slot, slotCard, eff.targetKind, state)) return false;
+  if (Array.isArray(eff.targetKindsAny) && eff.targetKindsAny.length && !eff.targetKindsAny.some(k => slotHasKind(slot, slotCard, k, state))) return false;
+  if (eff.targetAlignment && !slotHasAlignment(slot, slotCard, eff.targetAlignment, state)) return false;
+  if (Array.isArray(eff.targetAlignmentsAny) && eff.targetAlignmentsAny.length && !eff.targetAlignmentsAny.some(a => slotHasAlignment(slot, slotCard, a, state))) return false;
   if (eff.targetNameIncludes && !cardNameHas(slotCard, eff.targetNameIncludes)) return false;
   if (Array.isArray(eff.targetNameIncludesAny) && eff.targetNameIncludesAny.length && !eff.targetNameIncludesAny.some(n => cardNameHas(slotCard, n))) return false;
   return true;
@@ -2300,7 +2305,7 @@ function getInferredAuraBoost(state, targetPlayerIdx, zoneIdx, statKey) {
       for (const eff of inferCommonStringEffects(sourceId)) {
         if (eff.type !== (statKey === 'cp' ? 'fieldAuraCP' : 'fieldAuraPR')) continue;
         if (!auraAppliesToTargetPlayer(sourcePlayerIdx, targetPlayerIdx, eff)) continue;
-        if (!auraMatchesTarget(slot, slotCard, eff)) continue;
+        if (!auraMatchesTarget(state, slot, slotCard, eff)) continue;
         boost += Number(statKey === 'cp' ? eff.cpBoostAll : eff.prBoostAll || 0);
       }
     }
@@ -2325,9 +2330,9 @@ function runGenericTakeControl(state, playerIdx, sourceCardId, eff, manual, reas
     if (!card) return false;
     if (slot && slot._cannotChangeControl) return false;
     if (eff.faceUpOnly && slot && slot.faceDown) return false;
-    if (eff.targetAlignment && !slotHasAlignment(slot, card, eff.targetAlignment)) return false;
-    if (eff.targetKind && !slotHasKind(slot, card, eff.targetKind)) return false;
-    if (Array.isArray(eff.excludeKinds) && eff.excludeKinds.some(k => slotHasKind(slot, card, k))) return false;
+    if (eff.targetAlignment && !slotHasAlignment(slot, card, eff.targetAlignment, state)) return false;
+    if (eff.targetKind && !slotHasKind(slot, card, eff.targetKind, state)) return false;
+    if (Array.isArray(eff.excludeKinds) && eff.excludeKinds.some(k => slotHasKind(slot, card, k, state))) return false;
     return true;
   };
   const opp = state.players[1 - playerIdx];
@@ -2437,15 +2442,15 @@ function getRegisteredPRBoost(state, playerIdx, zoneIdx) {
     if (!otherSlot) continue;
     for (const eff of getCardEffects(otherSlot.cardId)) {
       if (eff.type !== 'continuous' || !eff.prBoostAll) continue;
-      if (eff.condition === 'kindOnField' && slotCard && slotHasKind(slot, slotCard, eff.conditionKind)) boost += eff.prBoostAll;
+      if (eff.condition === 'kindOnField' && slotCard && slotHasKind(slot, slotCard, eff.conditionKind, state)) boost += eff.prBoostAll;
     }
   }
 
   if (isFieldTrickActive(p.fieldTrick)) {
     for (const eff of getCardEffects(p.fieldTrick.cardId)) {
       if (eff.type !== 'fieldAuraPR' || !eff.prBoostAll) continue;
-      if (eff.targetKind && !slotHasKind(slot, slotCard, eff.targetKind)) continue;
-      if (eff.targetAlignment && !slotHasAlignment(slot, slotCard, eff.targetAlignment)) continue;
+      if (eff.targetKind && !slotHasKind(slot, slotCard, eff.targetKind, state)) continue;
+      if (eff.targetAlignment && !slotHasAlignment(slot, slotCard, eff.targetAlignment, state)) continue;
       if (eff.targetNameIncludes && !cardNameHas(slotCard, eff.targetNameIncludes)) continue;
       boost += eff.prBoostAll;
     }
@@ -2457,11 +2462,13 @@ function getRegisteredPRBoost(state, playerIdx, zoneIdx) {
     if (trickCard && /jessica'?s love/i.test(trickCard.name || '') && cardNameHas(slotCard, 'vash')) boost += 300;
   }
 
-  if (p.blazeingInferno && isFieldTrickActive(p.fieldTrick) && /volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '') && slotCard && slotHasAlignment(slot, slotCard, 'Fire')) {
+  if (p.blazeingInferno && isFieldTrickActive(p.fieldTrick) && /volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '') && slotCard && slotHasAlignment(slot, slotCard, 'Fire', state)) {
     boost += 1000 * Number(p.blazeingInferno || 0);
   }
-  if (slotCard && /reaper - master swordsman/i.test(slotCard.name || '')) {
-    boost += Math.min(2, Number(slot._equipCount || 0)) * 200;
+  const attached = getAttachedPalmTricks(state, slot);
+  boost += attached.filter(trick => trick.equipEffect === 'rapier').length * 800;
+  if (isReaperSwordsman(slotCard)) {
+    boost += Math.min(2, Number(slot._equipCount || 0) + attached.length) * 200;
   }
   if (slotCard && /inferno dragon/i.test(slotCard.name || '') && p.blazeingInferno && isFieldTrickActive(p.fieldTrick) && /volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '')) {
     boost += 300;
@@ -2507,8 +2514,8 @@ function getRegisteredCPBoost(state, playerIdx, zoneIdx) {
   if (isFieldTrickActive(p.fieldTrick)) {
     for (const eff of getCardEffects(p.fieldTrick.cardId)) {
       if (eff.type !== 'fieldAuraCP' || !eff.cpBoostAll) continue;
-      if (eff.targetKind && !slotHasKind(slot, slotCard, eff.targetKind)) continue;
-      if (eff.targetAlignment && !slotHasAlignment(slot, slotCard, eff.targetAlignment)) continue;
+      if (eff.targetKind && !slotHasKind(slot, slotCard, eff.targetKind, state)) continue;
+      if (eff.targetAlignment && !slotHasAlignment(slot, slotCard, eff.targetAlignment, state)) continue;
       if (eff.targetNameIncludes && !cardNameHas(slotCard, eff.targetNameIncludes)) continue;
       boost += eff.cpBoostAll;
     }
@@ -3795,16 +3802,6 @@ function runPalmScript(state, playerIdx, card, manual) {
   } else if (name === 'toolbox') {
     p.toolboxActive = (p.toolboxActive || 0) + 1;
     addLog(state, 'Effect Script: Toolbox is active. During your Ignition Phase, you may pay 1000 Chi to shuffle 1 Equip Palm Trick from your hand into your Deck.');
-  } else if (name === 'curse of the flame ghost') {
-    const targetZone = Number(manual && manual.targetZone);
-    if (targetZone >= 0 && p.catalysts[targetZone]) {
-      const slot = p.catalysts[targetZone];
-      slot._equipCount = Number(slot._equipCount || 0) + 1;
-      slot._forcedAlignment = 'Fire';
-      slot._bonusKinds = Array.from(new Set([...(slot._bonusKinds || []), 'Vampire']));
-      slot._curseFlameGhost = true;
-      addLog(state, `Effect Script: Curse of the Flame Ghost equipped to ${getCard(slot.cardId)?.name || 'a Catalyst'} and changed it to FIRE / Vampire.`);
-    } else addLog(state, 'Effect Script: Curse of the Flame Ghost had no valid chosen target.');
   } else if (name === 'phoenix soul') {
     const mode = String(manual && manual.mode || '');
     if (mode === 'revive') {
@@ -3831,7 +3828,7 @@ function runPalmScript(state, playerIdx, card, manual) {
         for (const slot of p.catalysts) {
           if (!slot) continue;
           const c = getCard(slot.cardId);
-          if (!c || !slotHasAlignment(slot, c, 'Fire')) continue;
+          if (!c || !slotHasAlignment(slot, c, 'Fire', state)) continue;
           slot.atkMod = Number(slot.atkMod || 0) + Number(c.pr || 0);
           slot.tempAtkMod = Number(slot.tempAtkMod || 0) + Number(c.pr || 0);
           slot._destroyAtEndTurn = true;
@@ -3847,17 +3844,6 @@ function runPalmScript(state, playerIdx, card, manual) {
     applyDrawDiscardHooks(state, playerIdx, 1, 'chi gain');
     p.chi += 400;
     addLog(state, 'Effect Script: Stro Donari - The Great granted 400 Chi for ANM testing coverage.');
-  } else if (name === 'rapier') {
-    const targetZone = Number(manual && manual.targetZone);
-    if (targetZone >= 0 && p.catalysts[targetZone]) {
-      const slot = p.catalysts[targetZone];
-      slot.atkMod = Number(slot.atkMod || 0) + 800;
-      slot.tempAtkMod = Number(slot.tempAtkMod || 0) + 800;
-      slot._equipCount = Number(slot._equipCount || 0) + 1;
-      slot._rapier = true;
-      slot._equipType = 'Sword';
-      addLog(state, `Effect Script: Rapier equipped to ${getCard(slot.cardId)?.name || 'a Catalyst'}.`);
-    } else addLog(state, 'Effect Script: Rapier had no valid chosen equip target.');
   } else if (name === 'blazeing inferno') {
     if (!isFieldTrickActive(p.fieldTrick) || !/volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '')) addLog(state, 'Effect Script: Blazeing Inferno needs Volcano to be face-up on the field.');
     else {
@@ -3875,7 +3861,7 @@ function runPalmScript(state, playerIdx, card, manual) {
         const empty = getFirstEmptyCatalystZone(state, playerIdx);
         if (!slot || empty < 0) continue;
         const c = getCard(slot.cardId);
-        if (!c || !slotHasAlignment(slot, c, 'Fire')) continue;
+        if (!c || !slotHasAlignment(slot, c, 'Fire', state)) continue;
         opp.catalysts[z] = null;
         p.catalysts[empty] = { cardId: slot.cardId, owner: getCatalystOwner(slot, 1 - playerIdx), position: slot.position || 'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false, _temporaryControl:true, _temporaryReturnToPlayer:1 - playerIdx };
         stolen += 1;
@@ -4978,32 +4964,9 @@ function handleDrawPhaseClick(state) {
 }
 
 // ── RESOLUTION PHASE POSITION CHANGE (Patch v3.2) ───────────────────────
-// During Resolution, the active player may change ONE Catalyst's battle
-// position — but only for Catalysts that did NOT attack this turn. Tracked
-// via the existing per-player posChanged Set so the existing 1-per-turn
-// limit still applies.
+// The Resolution command follows the same position-change rules as Action.
 function changeCatalystPositionInResolution(state, playerIdx, zoneIdx) {
-  if (!state || !state.players) return { ok: false, msg: 'No game state.' };
-  if (state.gameOver || state.waitingForResponse || state.pendingDiscard) return { ok:false, msg:'Resolve the pending action before changing position.' };
-  if (state.phaseName !== 'resolution') return { ok: false, msg: 'Position change is only allowed during your Resolution Phase.' };
-  if (state.activePlayer !== playerIdx) return { ok: false, msg: "It is not your turn." };
-  const player = state.players[playerIdx];
-  if (!player) return { ok: false, msg: 'No player.' };
-  const slot = player.catalysts[zoneIdx];
-  if (!slot) return { ok: false, msg: 'No Catalyst in that zone.' };
-  if (slot.attackedThisTurn) return { ok: false, msg: 'That Catalyst attacked this turn and cannot change position.' };
-  if (player.posChanged && player.posChanged.has(zoneIdx)) return { ok: false, msg: 'That Catalyst has already changed position this turn.' };
-  const revealed = slot.faceDown;
-  slot.position = (slot.position === 'atk') ? 'def' : 'atk';
-  slot.faceDown = false;
-  if (player.posChanged) player.posChanged.add(zoneIdx);
-  const cardName = getCard(slot.cardId)?.name || 'A Catalyst';
-  addLog(state, `P${playerIdx + 1} changed ${cardName} to ${slot.position === 'atk' ? 'Attack' : 'Defense'} position during Resolution.`);
-  if (revealed && getBattleFlipEffects(slot.cardId).length) {
-    return beginResponseWindow(state, { type:'catalystFlip', playerIdx, zoneIdx, cardId:slot.cardId },
-      { player:playerIdx, cardId:slot.cardId, source:'flip', effectType:'flip', isCounter:false });
-  }
-  return { ok: true, msg: 'Position changed.' };
+  return changePosition(state, playerIdx, zoneIdx, 'resolution');
 }
 
 function executePhaseAuto(state) {
@@ -5254,6 +5217,7 @@ function normalSummon(state, playerIdx, handIdx, zoneIdx, position, tributeZones
     }
   }
 
+  reconcileAttachedPalmTricks(state);
   p.hand.splice(handIdx, 1);
   p.catalysts[zoneIdx] = { cardId, position: position || 'atk', faceDown: false, attackedThisTurn: false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
   p.normalSummonUsed = true;
@@ -5261,6 +5225,7 @@ function normalSummon(state, playerIdx, handIdx, zoneIdx, position, tributeZones
 
   addLog(state, `P${playerIdx+1} Normal Spawned ${card.name} (Lv${card.level}, ${card.pr}/${card.cp}) in ${position === 'def' ? 'DEF' : 'ATK'} position.`);
   runOnSummonScripts(state, playerIdx, zoneIdx, 'normal');
+  reconcileAttachedPalmTricks(state);
   return { ok: true };
 }
 
@@ -5310,19 +5275,40 @@ function setTrick(state, playerIdx, handIdx, zoneIdx) {
   return { ok: true };
 }
 
-function changePosition(state, playerIdx, zoneIdx) {
-  const p = state.players[playerIdx];
-  const cat = p.catalysts[zoneIdx];
-  if (!cat) return { ok: false, msg: 'No catalyst in this zone.' };
-  if (p.summonedThisTurn.has(zoneIdx)) return { ok: false, msg: 'Cannot change position the same turn spawned.' };
-  if (p.posChanged.has(zoneIdx)) return { ok: false, msg: 'Already changed position this turn.' };
+function getCatalystPositionChangeError(state, playerIdx, zoneIdx, phase = state?.phaseName) {
+  if (!state?.players) return 'No game state.';
+  if (state.gameOver || state.waitingForResponse || state.pendingDiscard) return 'Resolve the pending action before changing position.';
+  if (!['action','resolution'].includes(phase) || state.phaseName !== phase) return 'Change position during your Action or Resolution Phase.';
+  if (state.activePlayer !== playerIdx) return 'It is not your turn.';
+  const player = state.players[playerIdx];
+  const slot = player.catalysts[zoneIdx];
+  if (!slot) return 'No Catalyst in that zone.';
+  if (player.summonedThisTurn.has(zoneIdx)) return 'This Catalyst can change position on a later turn after it was Set or Spawned.';
+  if (slot.attackedThisTurn) return 'That Catalyst attacked this turn and cannot change position.';
+  if (player.posChanged.has(zoneIdx)) return 'That Catalyst already changed position this turn.';
+  return null;
+}
 
-  cat.position = cat.position === 'atk' ? 'def' : 'atk';
-  cat.faceDown = false;
-  p.posChanged.add(zoneIdx);
-  const card = getCard(cat.cardId);
-  addLog(state, `P${playerIdx+1} changed ${card ? card.name : 'Catalyst'} to ${cat.position === 'atk' ? 'ATK' : 'DEF'} position.`);
-  return { ok: true };
+function changePosition(state, playerIdx, zoneIdx, phase = 'action') {
+  const error = getCatalystPositionChangeError(state, playerIdx, zoneIdx, phase);
+  if (error) return { ok:false, msg:error };
+  const player = state.players[playerIdx];
+  const slot = player.catalysts[zoneIdx];
+  const revealed = slot.faceDown;
+  slot.position = revealed || slot.position !== 'atk' ? 'atk' : 'def';
+  slot.faceDown = false;
+  player.posChanged.add(zoneIdx);
+  const name = getCard(slot.cardId)?.name || 'a Catalyst';
+  if (revealed) {
+    addLog(state, `P${playerIdx + 1} flipped ${name} face-up in Pressure position.`);
+    if (getBattleFlipEffects(slot.cardId).length) {
+      return beginResponseWindow(state, { type:'catalystFlip', playerIdx, zoneIdx, cardId:slot.cardId },
+        { player:playerIdx, cardId:slot.cardId, source:'flip', effectType:'flip', isCounter:false });
+    }
+  } else {
+    addLog(state, `P${playerIdx + 1} changed ${name} to ${slot.position === 'atk' ? 'Pressure' : 'Counter Pressure'} position.`);
+  }
+  return { ok:true, msg:'Position changed.' };
 }
 
 
@@ -5360,12 +5346,14 @@ function specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel) {
   if (summonBlock) return { ok:false, msg:summonBlock };
   if (p.specialSummonCount >= MAX_SPECIAL_SUMMONS) return { ok: false, msg: `Maximum of ${MAX_SPECIAL_SUMMONS} Special Spawns reached this turn.` };
   if (p.catalysts[zoneIdx] !== null) return { ok: false, msg: 'Chosen Catalyst Zone is occupied.' };
+  reconcileAttachedPalmTricks(state);
   p.catalysts[zoneIdx] = { cardId, position: 'atk', faceDown: false, attackedThisTurn: false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
   p.summonedThisTurn.add(zoneIdx);
   const c = getCard(cardId);
   addLog(state, `P${playerIdx+1} Special Spawned ${c ? c.name : 'a card'} to C${zoneIdx+1}${sourceLabel ? ' via ' + sourceLabel : ''}.`);
   registerSpecialSummon(state, playerIdx, sourceLabel);
   runOnSummonScripts(state, playerIdx, zoneIdx, 'special');
+  reconcileAttachedPalmTricks(state);
   return { ok: true, zoneIdx, cardId };
 }
 
@@ -5423,17 +5411,106 @@ function libraSummon(state, playerIdx, handIdxs, zoneIdxs) {
 }
 
 
+function getEquipPalmSpec(card) {
+  if (card?.cardType !== 'Palm Trick' || !/\bequip\b/i.test(card.sub || '')) return null;
+  const name = canonicalScriptName(card.name);
+  if (name === 'rapier') return 'rapier';
+  if (name === 'curse of the flame ghost') return 'curseFlameGhost';
+  return null;
+}
+
+function isReaperSwordsman(card) {
+  return /^reaper\s*[-—–]\s*master swordsman$/i.test(card?.name || '');
+}
+
+function getAttachedPalmTricks(state, catalyst) {
+  if (!catalyst?._equipTargetId || catalyst.faceDown) return [];
+  return state.players.flatMap(player => player.tricks.filter(trick =>
+    trick?.equippedTo === catalyst._equipTargetId && !trick.faceDown));
+}
+
+function getEquipPalmTargets(state, playerIdx) {
+  return state.players[playerIdx].catalysts.flatMap((slot, zone) => {
+    if (!slot || slot.faceDown) return [];
+    const card = getCard(slot.cardId);
+    if (!card) return [];
+    if (isReaperSwordsman(card) && (slot._equipCount || 0) + getAttachedPalmTricks(state, slot).length >= 2) return [];
+    return [zone];
+  });
+}
+
+function reconcileAttachedPalmTricks(state) {
+  for (const player of state.players) {
+    player.tricks.forEach((trick, zone) => {
+      if (!trick?.equippedTo || state.players.some(controller => controller.catalysts.some(cat =>
+        cat?._equipTargetId === trick.equippedTo && !cat.faceDown))) return;
+      player.tricks[zone] = null;
+      player.void.push(trick.cardId);
+      addLog(state, `${getCard(trick.cardId)?.name || 'The Equip Trick'} went to the Void because its Catalyst was no longer eligible.`);
+    });
+  }
+}
+
+function beginEquipPalm(state, playerIdx, card, manual, { zoneIdx, handIdx }) {
+  const targetZone = manual?.targetZone;
+  if (!getEquipPalmTargets(state, playerIdx).includes(targetZone)) {
+    return { ok:false, msg:'Choose a face-up Catalyst you control that can take another Equip.' };
+  }
+  const player = state.players[playerIdx];
+  const fromHand = handIdx !== undefined;
+  if (fromHand) zoneIdx = [1,2,3].find(zone => player.tricks[zone] === null);
+  if (zoneIdx === undefined) return { ok:false, msg:'An Equip Trick needs an open central Trick Zone.' };
+  const target = player.catalysts[targetZone];
+  const sequence = (state._equipSequence ?? 0) + 1;
+  state._equipSequence = sequence;
+  target._equipTargetId ??= sequence;
+  if (fromHand) player.hand.splice(handIdx, 1);
+  player.tricks[zoneIdx] = { cardId:card.id, faceDown:false, setTurn:state.turn, pendingEquip:sequence };
+  addLog(state, `P${playerIdx + 1} ${fromHand ? 'activated' : 'flipped'} ${card.name} and chose ${getCard(target.cardId).name}.`);
+  return beginResponseWindow(state,
+    { type:'equipPalm', playerIdx, zoneIdx, cardId:card.id, targetId:target._equipTargetId, sequence },
+    { player:playerIdx, cardId:card.id, source:'palm', effectType:classifyChainEffect(card), isCounter:false });
+}
+
+function settleEquipPalm(state, pending, negated) {
+  const { playerIdx, zoneIdx, targetId, sequence, cardId } = pending;
+  const player = state.players[playerIdx];
+  const trick = player.tricks[zoneIdx];
+  if (trick?.pendingEquip !== sequence) return { ok:true, resolved:true };
+  const card = getCard(cardId);
+  const target = player.catalysts.find(slot => slot?._equipTargetId === targetId && !slot.faceDown);
+  const spellNegated = state.players[1 - playerIdx].spellNegator || state.players[1 - playerIdx].catalysts.some(slot =>
+    slot && !slot.faceDown && /colossus/i.test(getCard(slot.cardId)?.name || ''));
+  if (negated || spellNegated || !target || state.gameOver) {
+    player.tricks[zoneIdx] = null;
+    player.void.push(cardId);
+    addLog(state, `${card.name} went to the Void without equipping.`);
+  } else {
+    delete trick.pendingEquip;
+    trick.equippedTo = targetId;
+    trick.equipEffect = getEquipPalmSpec(card);
+    addLog(state, `Effect Script: ${card.name} equipped to ${getCard(target.cardId).name}.`);
+    runRegisteredPalmTriggers(state, playerIdx);
+  }
+  reconcileAttachedPalmTricks(state);
+  checkNoProgressDraw(state);
+  return { ok:true, resolved:true, cardId };
+}
+
 function activateSetPalmTrick(state, playerIdx, zoneIdx, manual) {
+  if (state.gameOver || state.waitingForResponse || state.pendingDiscard) return { ok:false, msg:'Resolve the pending action before activating a Palm Trick.' };
   const p = state.players[playerIdx];
   if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Set Palm Tricks can only be activated during your Action Phase.' };
   const slot = p.tricks[zoneIdx];
-  if (!slot) return { ok: false, msg: 'No set card in that Trick Zone.' };
+  if (!slot?.faceDown || slot.isLibra) return { ok: false, msg: 'No set card in that Trick Zone.' };
   const card = getCard(slot.cardId);
   if (!card || card.cardType !== 'Palm Trick') return { ok: false, msg: 'That set card is not a Palm Trick.' };
+  if (slot.setTurn === state.turn) return { ok:false, msg:'A set Palm Trick can be activated on a later Action Phase.' };
   const practiceError = forgePracticeRuntime()?.validateTrick(state, playerIdx, card, manual);
   if (practiceError) return { ok:false, msg:practiceError };
   if (isZeroDegreesLockActive(state)) return { ok:false, msg:'Zero Degrees is active — Palm Tricks cannot be played right now.' };
   if (state.players[1 - playerIdx].spellNegator) return { ok:false, msg:'Spell Negator is active — Palm Tricks are negated this turn.' };
+  if (getEquipPalmSpec(card)) return beginEquipPalm(state, playerIdx, card, manual, { zoneIdx });
   p.tricks[zoneIdx] = null;
   p.void.push(slot.cardId);
   addLog(state, `P${playerIdx+1} flipped and activated set Palm Trick: ${card.name}.`);
@@ -5443,6 +5520,7 @@ function activateSetPalmTrick(state, playerIdx, zoneIdx, manual) {
   }
   runPalmScript(state, playerIdx, card, manual);
   runRegisteredPalmTriggers(state, playerIdx);
+  reconcileAttachedPalmTricks(state);
   return { ok: true, cardId: slot.cardId };
 }
 
@@ -5489,6 +5567,7 @@ function executePalmTrickCore(state, playerIdx, handIdx, manual) {
   }
   runPalmScript(state, playerIdx, card, manual);
   runRegisteredPalmTriggers(state, playerIdx);
+  reconcileAttachedPalmTricks(state);
   return { ok: true, cardId };
 }
 
@@ -5803,6 +5882,7 @@ function activatePalmTrick(state, playerIdx, handIdx, manual) {
   const practiceError = forgePracticeRuntime()?.validateTrick(state, playerIdx, card, manual);
   if (practiceError) return { ok:false, msg:practiceError };
   if (isZeroDegreesLockActive(state)) return { ok:false, msg:'Zero Degrees is active — Palm Tricks cannot be played right now.' };
+  if (getEquipPalmSpec(card)) return beginEquipPalm(state, playerIdx, card, manual, { handIdx });
   return beginResponseWindow(state, { type: 'palm', playerIdx, handIdx, cardId, manual }, { player: playerIdx, cardId, source: 'palm', effectType: classifyChainEffect(card), isCounter: false });
 }
 
@@ -5908,6 +5988,8 @@ function resolveChain(state) {
   }
   const openerNegated = negated.has(0) || (pending && pending.negated);
   resetChainState(state);
+  reconcileAttachedPalmTricks(state);
+  if (pending?.type === 'equipPalm') return settleEquipPalm(state, pending, openerNegated);
   if (pending?.type === 'battleFlip') {
     if (!openerNegated && !state.gameOver && originalBattleParticipant(state, pending, true)) {
       runCatalystFlipEffects(state, pending.defenderPlayer, pending.defenderZone, pending);
@@ -6275,16 +6357,19 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
   } else {
     // ATK vs DEF
     if (atkPR > defCP) {
+      const rapiers = getAttachedPalmTricks(state, atkCat).filter(trick => trick.equipEffect === 'rapier').length;
+      const rapierDamage = (rapiers + (atkCat._rapier ? 1 : 0)) * (atkPR - defCP);
       if (isGreat) {
         // Great Card → Void as Kill
         runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
-        addLog(state, `⚔ ATK vs DEF (Great): ${atkCard.name} (${atkPR}) beats ${defCard.name} ★ (CP ${defCP}). Great Card → Void. +1 Kill. No Logic damage.`);
-        setLastBattleResult(state, { type:'great_kill', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:0, summary:'Great Card sent to Void. Kill scored.' });
+        if (rapierDamage) def.chi = Math.max(0, def.chi - rapierDamage);
+        addLog(state, `⚔ ATK vs DEF (Great): ${atkCard.name} (${atkPR}) beats ${defCard.name} ★ (CP ${defCP}). Great Card → Void. +1 Kill. ${rapierDamage ? `Rapier inflicted ${rapierDamage} Chi damage.` : 'No Logic damage.'}`);
+        setLastBattleResult(state, { type:'great_kill', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:rapierDamage, summary:'Great Card sent to Void. Kill scored.' });
         addRoadToGreatnessCounter(state, attackerPlayer, 1);
-        result = { type: 'great_kill', dmg: 0 };
+        result = { type: 'great_kill', dmg: rapierDamage };
       } else {
         // Normal DEF → Capture to Box
         def.catalysts[defenderZone] = null;
@@ -6292,13 +6377,12 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         atk.boxOwners[atk.box.length] = defenderOwner;
         atk.box.push(defCat.cardId);
         atk.captures++;
-        let bonusChi = 0;
+        let bonusChi = rapierDamage;
         for (const eff of getCardEffects(atkCat.cardId)) {
           if (eff.type === 'pierce' && eff.mode === 'difference') bonusChi += Math.max(0, atkPR - defCP);
           if (eff.type === 'atkVsDefWinBurn' && eff.mode === 'defenderLevelTimes') bonusChi += Number(defCard?.level || 0) * Number(eff.amount || 0);
         }
         if (atk.catalysts[attackerZone]?._shikonJewel) bonusChi += Math.max(0, atkPR - defCP);
-        if (atk.catalysts[attackerZone]?._rapier) bonusChi += Math.max(0, atkPR - defCP);
         if (bonusChi > 0) {
           def.chi = Math.max(0, def.chi - bonusChi);
           addLog(state, `Effect Script: ${atkCard.name} inflicted ${bonusChi} bonus Chi damage through a DEF-position battle.`);
@@ -6482,6 +6566,7 @@ function checkNoProgressDraw(state) {
 }
 
 function checkWinConditions(state) {
+  reconcileAttachedPalmTricks(state);
   if (state.gameOver) return;
   const [first, second] = state.players;
   if (first.chi <= 0 && second.chi <= 0) {
