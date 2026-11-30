@@ -822,6 +822,7 @@ body.ctf-nav-pad { padding-top: 0; }
       <li><a href="glossary.html">Glossary</a></li>
       <li><a href="About_Us.html">About</a></li>
       <li><a href="submit.html">Submit Cards</a></li>
+      <li><a href="https://carry-the-flame-online.dr-zoom.chatgpt.site/account" data-ctf-account>Account</a></li>
     </ul>
   </div>
 </nav>
@@ -1260,38 +1261,38 @@ body.ctf-nav-pad { padding-top: 0; }
   </header>
   <div class="settings-row">
     <label for="set-card-art" style="cursor:pointer">Card Art</label>
-    <input type="checkbox" id="set-card-art" onchange="applySettings()" aria-label="Show card art">
+    <input type="checkbox" id="set-card-art" onchange="savePlayerSetting('cardArt')" aria-label="Show card art">
   </div>
   <div class="settings-row">
     <label for="set-contrast" style="cursor:pointer">High Contrast</label>
-    <input type="checkbox" id="set-contrast" onchange="applySettings()" aria-label="High contrast mode">
+    <input type="checkbox" id="set-contrast" onchange="savePlayerSetting('contrast')" aria-label="High contrast mode">
   </div>
   <div class="settings-row">
     <label for="set-motion" style="cursor:pointer">Reduce Motion</label>
-    <input type="checkbox" id="set-motion" onchange="applySettings()" aria-label="Reduce motion">
+    <input type="checkbox" id="set-motion" onchange="savePlayerSetting('motion')" aria-label="Reduce motion">
   </div>
   <div class="settings-row">
     <label for="set-scale" style="cursor:pointer">Text Scale <span id="set-scale-val">100</span>%</label>
-    <input type="range" id="set-scale" min="75" max="130" step="5" value="100" oninput="$('set-scale-val').textContent=this.value" onchange="applySettings()" aria-label="Text scale percentage">
+    <input type="range" id="set-scale" min="75" max="130" step="5" value="100" oninput="$('set-scale-val').textContent=this.value" onchange="savePlayerSetting('scale')" aria-label="Text scale percentage">
   </div>
   <hr style="border:none;border-top:1px solid rgba(255,106,0,.12);margin:4px 0">
   <div style="font-family:var(--font-label);font-size:.7rem;letter-spacing:1px;text-transform:uppercase;color:var(--ash);margin-bottom:2px">Board</div>
   <div class="settings-row">
     <label for="set-compact" style="cursor:pointer">Compact Zones</label>
-    <input type="checkbox" id="set-compact" onchange="applySettings()" aria-label="Compact board zones">
+    <input type="checkbox" id="set-compact" onchange="savePlayerSetting('compact')" aria-label="Compact board zones">
   </div>
   <div class="settings-row">
     <label for="set-clarity" style="cursor:pointer">Board Clarity</label>
-    <input type="checkbox" id="set-clarity" onchange="applySettings()" aria-label="Board clarity mode">
+    <input type="checkbox" id="set-clarity" onchange="savePlayerSetting('clarity')" aria-label="Board clarity mode">
   </div>
   <div class="settings-row" id="settings-row-watch">
     <label for="set-watch-mode" style="cursor:pointer">Watch Mode / Hide My Hand</label>
-    <input type="checkbox" id="set-watch-mode" onchange="applySettings()" aria-label="Hide my hand contents for streaming or spectators">
+    <input type="checkbox" id="set-watch-mode" onchange="savePlayerSetting('watchMode')" aria-label="Hide my hand contents for streaming or spectators">
   </div>
   <div id="settings-row-watch-note" style="font-size:.66rem;color:#a59886;margin:-6px 0 6px 2px;display:none">Watch Mode is only available to spectators (non-seated viewers).</div>
   <div class="settings-row">
     <label for="set-log-max" style="cursor:pointer">Log Lines</label>
-    <select id="set-log-max" onchange="applySettings()" style="background:var(--coal-mid);color:var(--white);border:1px solid rgba(255,106,0,.2);padding:2px 6px;font-size:.75rem" aria-label="Maximum log lines shown">
+    <select id="set-log-max" onchange="savePlayerSetting('logMax')" style="background:var(--coal-mid);color:var(--white);border:1px solid rgba(255,106,0,.2);padding:2px 6px;font-size:.75rem" aria-label="Maximum log lines shown">
       <option value="50">50</option>
       <option value="100" selected>100</option>
       <option value="200">200</option>
@@ -1299,6 +1300,9 @@ body.ctf-nav-pad { padding-top: 0; }
     </select>
   </div>
   <hr style="border:none;border-top:1px solid rgba(255,106,0,.12);margin:4px 0">
+  <div id="profile-settings-status" role="status" style="font-size:.75rem;color:var(--cream)">Settings save on this device.</div>
+  <a data-ctf-account id="settings-account-link" href="https://carry-the-flame-online.dr-zoom.chatgpt.site/account" style="color:var(--ember);font-size:.78rem">Sign in to sync settings</a>
+  <button class="act-btn act-btn-ghost" id="profile-settings-retry" type="button" style="display:none">Retry sync</button>
   <button class="act-btn act-btn-ghost" onclick="resetSettings()">Restore Defaults</button>
   <button class="act-btn act-btn-ghost" onclick="downloadMatchLog()" style="margin-top:auto">Export Match Log</button>
   <button class="act-btn act-btn-ghost" onclick="downloadNetDebugLog()">Net Debug Log</button>
@@ -1337,7 +1341,8 @@ body.ctf-nav-pad { padding-top: 0; }
 <script src="assets/js/cpu-browser.js"></script>
 <script src="assets/js/forge-practice.js"></script>
 <script src="assets/js/duel-cues.js?v=turn-cues-20261130"></script>
-<script src="play_inline.js?v=turn-cues-20261130"></script>
+<script src="assets/js/ctf-profile.js?v=player-profile-1"></script>
+<script src="play_inline.js?v=player-profile-1"></script>
 <script src="assets/js/friend-duel.js?v=turn-cues-20261130"></script>
 
 <div id="duel-display-status" class="duel-display-status" role="status" hidden></div>

@@ -362,6 +362,7 @@ body.ctf-nav-pad { padding-top: 0; }
       <li><a href="glossary.html">Glossary</a></li>
       <li><a href="About_Us.html">About</a></li>
       <li><a href="submit.html">Submit Cards</a></li>
+      <li><a href="https://carry-the-flame-online.dr-zoom.chatgpt.site/account" data-ctf-account>Account</a></li>
     </ul>
   </div>
 </nav>
@@ -439,6 +440,7 @@ body.ctf-nav-pad { padding-top: 0; }
   <div class="forge-mark" aria-hidden="true">⚒</div>
   <div><h1>The Forge</h1><p>Forge your Deck of cards for battle.</p></div>
 </div>
+<p id="deck-profile-status" role="status">Decks are saved on this device. <a data-ctf-account href="https://carry-the-flame-online.dr-zoom.chatgpt.site/account">Sign in for cloud saves</a>.</p>
 <div class="deck-toolbar">
 <input type="text" class="deck-name" id="deck-name" value="My CTF Deck" placeholder="Deck Name...">
 <select id="starter-select" class="starter-select" onchange="loadStarterDeck()"><option value="">Load Starter Deck…</option></select>
@@ -451,11 +453,12 @@ body.ctf-nav-pad { padding-top: 0; }
 <input id="deck-file" type="file" accept=".txt,.deck,.cnl,text/plain,*/*" hidden onchange="importDeckFile(this.files[0])">
 <button class="btn btn-ghost" onclick="undoDeck()" id="undo-btn">Undo</button>
 <button class="btn btn-ghost" onclick="redoDeck()" id="redo-btn">Redo</button>
-<button class="btn btn-ghost" onclick="saveDeckVault()">Save Vault</button>
-<button class="btn btn-ghost" onclick="saveDeckLocal()">Save Active</button>
+<button class="btn btn-ghost" id="deck-vault-save" onclick="saveDeckVault()">Save Vault</button>
+<button class="btn btn-ghost" id="deck-device-save" onclick="saveDeckLocal()">Save Active</button>
 <button class="btn btn-green" onclick="launchPlayWithDeck()">Play This Deck</button>
-<button class="btn btn-ghost" onclick="loadDeckLocal()">Load Active</button>
+<button class="btn btn-ghost" id="deck-device-load" onclick="loadDeckLocal()">Load Active</button>
 <button class="btn btn-red" onclick="clearDeck()">Clear</button>
+<button class="btn btn-ghost" id="deck-profile-delete" onclick="removeProfileDeck()" hidden>Remove Saved Deck</button>
 <select id="chi-order" class="starter-select" onchange="renderForgeAnalysis()"><option value="low">Chi: Low → High</option><option value="high">Chi: High → Low</option></select>
 <span class="forge-save-state" id="forge-save-state">ALL CHANGES SAVED</span>
 </div>
@@ -526,6 +529,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <script src="assets/js/verified-card-images.js"></script>
 <script src="assets/js/card-image-map.js"></script>
 <script src="assets/js/deck-utils.js"></script>
+<script src="assets/js/ctf-profile.js?v=player-profile-1"></script>
 <script src="assets/js/starter-decks-2026-08-25.js"></script>
 <script>
 // ── GUARD: data.js must load ──
@@ -547,6 +551,9 @@ let poolFiltered=[...ALL_CARDS];
 let undoHistory=[],redoHistory=[],applyingHistory=false,deckDirty=false;
 const FORGE_CODE_PREFIX='CTF-FORGE-1:';
 const FORGE_VAULT_KEY='ctf_forge_vault_v1';
+let profileDeckId;
+let profileWriteInProgress=false;
+const signedInForDecks=()=>window.CTF_PROFILE?.current.status==='signedIn';
 const cardMap=Object.fromEntries(ALL_CARDS.map(c=>[c.id,c]));
 function safeCard(id){return cardMap[id]||{id,name:'Unknown',cardType:'Catalyst',alignment:'',level:0,pr:0,cp:0,kinds:[],kindsStr:'',sub:null,desc:'',great:false,img:'images/placeholder.png',image:'images/placeholder.png',set:'?'}}
 function cardImg(c){const map=(window.CTF_CARD_IMAGES || (typeof CTF_CARD_IMAGES!=='undefined' ? CTF_CARD_IMAGES : null));return (map&&c&&c.id&&map[c.id]) || (c&&((c.img&&c.img.trim())||(c.image&&c.image.trim()))) || 'images/placeholder.png'}
@@ -694,7 +701,7 @@ function redoDeck(){
 }
 function deckFromPayload(payload){
  if(!payload||!Array.isArray(payload.main)||!Array.isArray(payload.fusion)||!Array.isArray(payload.side))throw new Error('The deck payload is incomplete.');
- const deck={name:String(payload.name||'Imported Forge Deck').slice(0,64),main:payload.main.filter(id=>cardMap[id]),fusion:payload.fusion.filter(id=>cardMap[id]),side:payload.side.filter(id=>cardMap[id])};
+ const deck={name:String(payload.name||'Imported Forge Deck').slice(0,80),main:payload.main.filter(id=>cardMap[id]),fusion:payload.fusion.filter(id=>cardMap[id]),side:payload.side.filter(id=>cardMap[id])};
  const supplied=payload.main.length+payload.fusion.length+payload.side.length;
  if(deck.main.length+deck.fusion.length+deck.side.length!==supplied)throw new Error('The deck code references cards not present in this registry.');
  return deck;
@@ -716,6 +723,7 @@ function tryImportForgeCode(txt){
   const payload=JSON.parse(decodeURIComponent(escape(atob(code.slice(FORGE_CODE_PREFIX.length)))));
   if(payload.format!=='CTF-FORGE'||payload.version!==1)throw new Error('This is not a supported Forge code.');
   const deck=deckFromPayload(payload);
+  profileDeckId=undefined;
   recordHistory();
   document.getElementById('deck-name').value=deck.name;mainDeck=deck.main;fusionDeck=deck.fusion;sideDeck=deck.side;
   renderAll();markDeckDirty();setImportStatus(`Imported ${deck.name} from CTF-FORGE-1 code.`,'ok');
@@ -723,27 +731,78 @@ function tryImportForgeCode(txt){
  return true;
 }
 function readForgeVault(){
+ if(signedInForDecks())return window.CTF_PROFILE.current.decks;
  try{const data=JSON.parse(localStorage.getItem(FORGE_VAULT_KEY)||'[]');return Array.isArray(data)?data:[]}catch(e){return[]}
 }
 function refreshDeckVault(selectedName){
  const select=document.getElementById('vault-select');if(!select)return;
  const selected=selectedName||select.value;
+ const label=signedInForDecks()?'Profile Decks…':'Deck Vault…';
  const entries=readForgeVault();
- select.innerHTML='<option value="">Deck Vault…</option>'+entries.map((entry,index)=>`<option value="${index}">${String(entry.name||'Untitled Deck').replace(/</g,'&lt;')}</option>`).join('');
- const found=entries.findIndex(entry=>entry.name===selected);
- if(found>=0)select.value=String(found);
+ select.replaceChildren(new Option(label,''),...entries.map((entry,index)=>new Option(entry.name||'Untitled Deck',entry.id||String(index))));
+ const found=entries.findIndex((entry,index)=>(entry.id||String(index))===selected||entry.name===selected);
+ if(found>=0)select.value=entries[found].id||String(found);
+ document.getElementById('deck-profile-delete').hidden=!signedInForDecks()||!select.value;
 }
-function saveDeckVault(){
- const deck={...currentDeckObject(),savedUtc:new Date().toISOString()};
+async function saveProfileDeck(deck){
+ if(profileWriteInProgress)return null;
+ profileWriteInProgress=true;
+ try{
+  const entries=readForgeVault();
+  const matching=entries.find(entry=>entry.name.toLowerCase()===deck.name.trim().toLowerCase());
+  const saved=await window.CTF_PROFILE.saveDeck(deck,profileDeckId||matching?.id);
+  profileDeckId=saved.id;
+  refreshDeckVault(saved.id);
+  if(JSON.stringify(deck)===JSON.stringify(currentDeckObject()))markDeckDirty(false);
+  setImportStatus(`Saved ${saved.name} to your profile.`,'ok');
+  return saved;
+ }catch(error){
+  setImportStatus(error.message||'Unable to save your deck. Try again.','warn');
+  return null;
+ }finally{profileWriteInProgress=false;}
+}
+async function saveDeckVault(){
+ const draft=currentDeckObject();
+ const state=await window.CTF_PROFILE?.ready;
+ if(state?.status==='signedIn')return saveProfileDeck(draft);
+ if(state?.status==='unavailable')return setImportStatus('Profile storage is unavailable. Try again, or save to this device.','warn');
+ const deck={...draft,savedUtc:new Date().toISOString()};
  const entries=readForgeVault();const index=entries.findIndex(entry=>String(entry.name).toLowerCase()===deck.name.toLowerCase());
  if(index>=0)entries[index]=deck;else entries.unshift(deck);
  localStorage.setItem(FORGE_VAULT_KEY,JSON.stringify(entries.slice(0,24)));
  refreshDeckVault(deck.name);markDeckDirty(false);setImportStatus(`Saved ${deck.name} to the local Deck Vault.`,'ok');
 }
 function loadDeckVault(){
- const select=document.getElementById('vault-select');if(select.value==='')return;const index=Number(select.value);const entry=readForgeVault()[index];
+ const select=document.getElementById('vault-select');
+ document.getElementById('deck-profile-delete').hidden=!signedInForDecks()||!select.value;
+ if(!select.value)return;
+ const entries=readForgeVault();
+ const entry=signedInForDecks()?entries.find(deck=>deck.id===select.value):entries[Number(select.value)];
  if(!entry)return;
- try{const deck=deckFromPayload(entry);recordHistory();document.getElementById('deck-name').value=deck.name;mainDeck=deck.main;fusionDeck=deck.fusion;sideDeck=deck.side;renderAll();markDeckDirty();setImportStatus(`Loaded ${deck.name} from the Deck Vault.`,'ok')}catch(e){setImportStatus(`Could not load Deck Vault entry: ${e.message}`,'warn')}
+ try{
+  const deck=deckFromPayload(entry);
+  recordHistory();
+  document.getElementById('deck-name').value=deck.name;
+  mainDeck=deck.main;fusionDeck=deck.fusion;sideDeck=deck.side;
+  profileDeckId=entry.id;
+  renderAll();
+  markDeckDirty(false);
+  setImportStatus(`Loaded ${deck.name}.`,'ok');
+ }catch(error){setImportStatus(`Could not open deck: ${error.message}`,'warn');}
+}
+async function removeProfileDeck(){
+ const select=document.getElementById('vault-select');
+ const entry=readForgeVault().find(deck=>deck.id===select.value);
+ if(!entry||profileWriteInProgress||!window.confirm(`Remove "${entry.name}" from your profile?`))return;
+ profileWriteInProgress=true;
+ try{
+  await window.CTF_PROFILE.deleteDeck(entry.id);
+  if(profileDeckId===entry.id){profileDeckId=undefined;markDeckDirty();}
+  select.value='';
+  refreshDeckVault();
+  setImportStatus(`Removed ${entry.name} from your profile.`,'ok');
+ }catch(error){setImportStatus(error.message||'Unable to remove this deck.','warn');}
+ finally{profileWriteInProgress=false;}
 }
 
 // ── DECK OPERATIONS ──
@@ -1054,6 +1113,7 @@ function loadStarterDeck(){
  if(idx==='')return;
  const starter=STARTER_DECKS[Number(idx)];
  if(!starter)return;
+ profileDeckId=undefined;
  recordHistory();
  document.getElementById('deck-name').value=starter.name||'Starter Deck';
  mainDeck=(starter.main||[]).filter(id=>cardMap[id]);
@@ -1070,6 +1130,7 @@ function saveDeckLocal(){
  alert(`Deck saved locally!\n${data.name}\nMain: ${data.main.length} · Fusion: ${data.fusion.length} · Side: ${data.side.length}`);
 }
 function loadDeckLocal(){
+ profileDeckId=undefined;
  const data=CTFDeckUtils.loadLocalDeck();
  if(!data.main.length&&!data.fusion.length&&!data.side.length){alert('No saved deck found.');return}
  recordHistory();
@@ -1079,11 +1140,17 @@ function loadDeckLocal(){
  renderAll();
  markDeckDirty();
 }
-function launchPlayWithDeck(){
+async function launchPlayWithDeck(){
  const deck=currentDeckObject();
  const check=CTFDeckUtils.validateDeck(deck, ALL_CARDS);
  if(!check.ok){
   alert('This deck cannot launch into play yet.\n\n' + check.errors.join('\n'));
+  return;
+ }
+ const state=await window.CTF_PROFILE?.ready;
+ if(state?.status==='signedIn'){
+  const saved=await saveProfileDeck(deck);
+  if(saved) location.href='play.html?profileDeck='+encodeURIComponent(saved.id);
   return;
  }
  CTFDeckUtils.saveLocalDeck(deck);
@@ -1114,9 +1181,39 @@ if(window.CTF_ALPHA_SET_AUDIT){
 }
 if(!poolFiltered.length && ALL_CARDS.length){ poolFiltered=[...ALL_CARDS]; renderPool(); document.getElementById('pool-total').textContent=ALL_CARDS.length; }
 
-// Load saved deck if exists
-try{const d=CTFDeckUtils.loadLocalDeck();if(d&&(d.main.length||d.fusion.length||d.side.length)){document.getElementById('deck-name').value=d.name||'My CTF Deck';mainDeck=(d.main||[]).filter(id=>cardMap[id]);fusionDeck=(d.fusion||[]).filter(id=>cardMap[id]);sideDeck=(d.side||[]).filter(id=>cardMap[id]);renderAll()}}catch(e){console.warn('Could not load saved deck:',e)}
+function restoreDeviceDeck(){
+ if(deckDirty)return;
+ const deck=CTFDeckUtils.loadLocalDeck();
+ if(!deck||!(deck.main.length||deck.fusion.length||deck.side.length))return;
+ document.getElementById('deck-name').value=deck.name;
+ mainDeck=deck.main.filter(id=>cardMap[id]);
+ fusionDeck=deck.fusion.filter(id=>cardMap[id]);
+ sideDeck=deck.side.filter(id=>cardMap[id]);
+ renderAll();
+}
+// A signed-in profile opens its own decks, while the guest draft stays available for import.
 markDeckDirty(false);
+(window.CTF_PROFILE?.ready||Promise.resolve()).then(profile=>{
+ if(profile?.status==='signedIn'){
+  document.getElementById('deck-profile-status').textContent='Deck Workshop saves to your player profile.';
+  document.getElementById('deck-vault-save').textContent='Save to Profile';
+  document.getElementById('deck-device-save').hidden=true;
+  document.getElementById('deck-device-load').textContent='Import Device Deck';
+  const id=new URLSearchParams(location.search).get('profileDeck');
+  if(id&&profile.decks.some(deck=>deck.id===id)){
+   refreshDeckVault(id);
+   loadDeckVault();
+  }else{
+   refreshDeckVault();
+   if(id)setImportStatus('That deck is unavailable in this profile.','warn');
+  }
+ }else{
+  if(profile?.status==='unavailable'){
+   document.getElementById('deck-profile-status').textContent='Profile storage is temporarily unavailable. Device saves are still available.';
+  }
+  try{restoreDeviceDeck()}catch(error){console.warn('Could not load saved deck:',error);}
+ }
+});
 </script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(()=>{}));}</script>
 </body>

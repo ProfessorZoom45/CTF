@@ -25,6 +25,7 @@ let selectedDeckIdx = 0;
 let lobbyDecks = [];
 let choiceModalHandler = null;
 const APP_SETTINGS_KEY = 'ctf:settings';
+const DEFAULT_SETTINGS = {cardArt:true, contrast:false, motion:false, scale:100, compact:false, clarity:true, watchMode:false, logMax:100};
 const CLIENT_CFG = (window.CTF_CONFIG && window.CTF_CONFIG.game) ? window.CTF_CONFIG.game : {};
 const BETA_CFG = window.CTF_CONFIG ? window.CTF_CONFIG.beta : {};
 const TUTORIAL_KEY = 'ctf:tutorial-progress';
@@ -134,6 +135,15 @@ function buildLobbyDecks(){
       fixedOpeningHand: Array.isArray(d.fixedOpeningHand) ? d.fixedOpeningHand.slice() : []
     }
   }));
+  const profile = window.CTF_PROFILE?.current;
+  if (profile?.status === 'signedIn') {
+    return [
+      ...profile.decks.map(deck => ({
+        id:deck.id, source:'profile', name:deck.name, desc:'Saved to your player profile', deck:CTFDeckUtils.normalizeDeck(deck)
+      })),
+      ...decks
+    ];
+  }
   const custom = CTFDeckUtils.getPreparedPlayDeck();
   if (custom && (custom.main.length || custom.fusion.length || custom.side.length)) {
     decks.unshift({
@@ -185,8 +195,7 @@ document.addEventListener('keydown', event => {
   }
 }, true);
 function loadSettings(){
-  let s = { cardArt:true, contrast:false, motion:false, scale:100, compact:false, clarity:true, watchMode:false, logMax:100 };
-  try { Object.assign(s, JSON.parse(localStorage.getItem(APP_SETTINGS_KEY) || '{}')); } catch {}
+  const s = {...DEFAULT_SETTINGS,...getSettingsSnapshot()};
   if ($('set-card-art'))   $('set-card-art').checked   = !!s.cardArt;
   if ($('set-contrast'))  $('set-contrast').checked   = !!s.contrast;
   if ($('set-motion'))    $('set-motion').checked     = !!s.motion;
@@ -197,12 +206,21 @@ function loadSettings(){
   if ($('set-log-max'))   $('set-log-max').value      = String(s.logMax || 100);
   applySettings();
 }
-function resetSettings(){
-  localStorage.removeItem(APP_SETTINGS_KEY);
+async function savePlayerSetting(field){
+  const value = readSettingsForm()[field];
+  const profile = await window.CTF_PROFILE?.ready;
+  if (profile?.status === 'signedIn') window.CTF_PROFILE.saveSettings({[field]:value});
+  else localStorage.setItem(APP_SETTINGS_KEY,JSON.stringify({...getSettingsSnapshot(),[field]:value}));
   loadSettings();
 }
-function applySettings(){
-  const s = {
+async function resetSettings(){
+  const profile = await window.CTF_PROFILE?.ready;
+  if (profile?.status === 'signedIn') window.CTF_PROFILE.saveSettings(DEFAULT_SETTINGS);
+  else localStorage.removeItem(APP_SETTINGS_KEY);
+  loadSettings();
+}
+function readSettingsForm(){
+  return {
     cardArt:  $('set-card-art')?.checked  !== false,
     contrast: !!$('set-contrast')?.checked,
     motion:   !!$('set-motion')?.checked,
@@ -212,7 +230,9 @@ function applySettings(){
     watchMode: !!$('set-watch-mode')?.checked,
     logMax:   parseInt($('set-log-max')?.value || '100', 10),
   };
-  localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(s));
+}
+function applySettings(){
+  const s = readSettingsForm();
   document.body.classList.toggle('card-art-off',    !s.cardArt);
   document.body.classList.toggle('high-contrast',    s.contrast);
   document.body.classList.toggle('reduced-motion',   s.motion);
@@ -242,6 +262,8 @@ function applySettings(){
   renderAll?.();
 }
 function getSettingsSnapshot(){
+  const profile = window.CTF_PROFILE?.current;
+  if (profile?.status === 'signedIn') return profile.settings;
   try {
     return JSON.parse(localStorage.getItem(APP_SETTINGS_KEY) || '{}') || {};
   } catch {
@@ -281,7 +303,7 @@ function toggleWatchMode(){
   const cb = $('set-watch-mode');
   if (!cb) return;
   cb.checked = !cb.checked;
-  applySettings();
+  savePlayerSetting('watchMode');
   showToast(cb.checked ? 'Watch mode on. Your hidden information is protected for spectators.' : 'Watch mode off. Your private information is visible again.');
 }
 function shouldHidePrivateFaceDown(playerIdx, slot){
@@ -1060,9 +1082,12 @@ function showPostMatchSummary() {
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstallPrompt = e; const btn = $('install-btn'); if (btn) btn.style.display = ''; });
 async function installApp(){ if (!deferredInstallPrompt) return showToast('Install prompt not ready yet.'); deferredInstallPrompt.prompt(); const choice = await deferredInstallPrompt.userChoice; if (choice && choice.outcome === 'accepted') showToast('App install started.'); deferredInstallPrompt = null; const btn = $('install-btn'); if (btn) btn.style.display = 'none'; }
 
-function renderDeckSelect(preferCustom = false) {
+function renderDeckSelect(preferCustom = false, profileDeckId) {
   const el = $('deck-select');
+  const priorId = lobbyDecks[selectedDeckIdx]?.id;
   lobbyDecks = buildLobbyDecks();
+  const preferred = lobbyDecks.findIndex(deck => deck.id === (profileDeckId || priorId));
+  if (preferred >= 0) selectedDeckIdx = preferred;
   if (!lobbyDecks.length) { el.innerHTML = '<div style="color:var(--red);font-size:.8rem">No decks available. Build a deck first or make sure data.js is loaded.</div>'; return; }
   if (preferCustom) {
     const idx = lobbyDecks.findIndex(d => d.source === 'custom');
@@ -2977,7 +3002,7 @@ function sanitizeVisibleLogMessage(msg){
 function renderLog() {
 
   const log = $('log');
-  const settings = (() => { try { return JSON.parse(localStorage.getItem(APP_SETTINGS_KEY) || '{}'); } catch { return {}; } })();
+  const settings = getSettingsSnapshot();
   const logMax = Number(settings.logMax || 100);
   let entries = logMax >= 500 ? GS.log.slice() : GS.log.slice(-Math.max(10, logMax));
   if (logFilter !== 'all') entries = entries.filter(e => getLogType(e.msg) === logFilter);
@@ -3377,5 +3402,25 @@ if (lobbyParams.get('forgePractice') === '1' && !lobbyParams.has('room')) startF
 else if (lobbyParams.get('onboarding') === '1') startTutorial(true);
 else if (lobbyParams.get('guided') === '1') startTutorial();
 if (lobbyParams.get('settings') === '1') toggleSettings(true);
+const profileSettingsStatus = $('profile-settings-status');
+const retryProfileSettings = $('profile-settings-retry');
+retryProfileSettings?.addEventListener('click',() => window.CTF_PROFILE?.flushSettings());
+document.addEventListener('ctf-profile-settings',event => {
+  profileSettingsStatus.textContent = event.detail.message;
+  retryProfileSettings.style.display = event.detail.state === 'error' ? '' : 'none';
+});
+window.CTF_PROFILE?.ready.then(profile => {
+  if (profile.status === 'signedIn') {
+    profileSettingsStatus.textContent = 'Settings sync to your player profile.';
+    $('settings-account-link').hidden = true;
+    loadSettings();
+    renderDeckSelect(false,lobbyParams.get('profileDeck'));
+    if (lobbyParams.has('profileDeck') && !lobbyDecks.some(deck => deck.id === lobbyParams.get('profileDeck'))) {
+      showToast('That deck is unavailable in this profile.');
+    }
+  } else if (profile.status === 'unavailable') {
+    profileSettingsStatus.textContent = 'Profile sync is unavailable. Settings use this device.';
+  }
+});
 const invitedRoom=lobbyParams.get('room');
 if(invitedRoom&&/^[A-Z0-9]{6}$/i.test(invitedRoom)){$('join-input').value=invitedRoom.toUpperCase();$('join-status').textContent='Choose your deck, then press Join to enter your friend’s room.';}
