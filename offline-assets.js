@@ -58,5 +58,6 @@ self.CTF_OFFLINE_ASSETS = [
   "play_inline.js",
   "rules.html",
   "submit.html",
-  "thanks.html"
+  "thanks.html",
+  "thanks_beta_tester_submission.html"
 ];

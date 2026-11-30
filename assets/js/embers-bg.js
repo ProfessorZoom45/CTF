@@ -1,58 +1,131 @@
-// One shared ember renderer for every CTF page, including the home page.
-(()=>{
-  if(window.CTFEmbers)return;
-  window.CTFEmbers=true;
-  const media=matchMedia('(prefers-reduced-motion: reduce)');
-  const layers=[];
-  let frameId=0,last=0,width=0,height=0;
-  const style=document.createElement('style');
-  style.textContent='.ctf-ember-layer{position:fixed;inset:0;width:100%;height:100%;pointer-events:none!important;z-index:-1;opacity:.8}.ctf-ember-layer.ctf-ember-front{z-index:2;opacity:.48}';
-  document.head.append(style);
-  function layer(id,foreground,count){
-    const canvas=document.getElementById(id)||document.createElement('canvas');
-    canvas.id=id;canvas.className='ctf-ember-layer'+(foreground?' ctf-ember-front':'');canvas.setAttribute('aria-hidden','true');
-    if(!canvas.isConnected)document.body.prepend(canvas);
-    const ctx=canvas.getContext('2d');if(!ctx)return;
-    const particles=Array.from({length:count},()=>({}));
-    const reset=(p,initial=false)=>Object.assign(p,{x:Math.random()*width,y:initial?Math.random()*height:height+12,r:foreground?1.5+Math.random()*1.5:.5+Math.random()*1.5,speed:foreground?12+Math.random()*15:25+Math.random()*35,drift:(Math.random()-.5)*18,life:.4+Math.random()*.6});
-    layers.push({canvas,ctx,particles,reset,foreground});
+// Shared viewport embers for Carry The Flame.
+(() => {
+  if (window.CTFEmbers) return;
+  window.CTFEmbers = true;
+
+  const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+  const settingsKey = 'ctf:settings';
+  let layers = [];
+  let width = 0;
+  let height = 0;
+  let frameId = 0;
+  let lastFrame = null;
+
+  function makeLayer(id, foreground) {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    canvas.id = id;
+    canvas.className = foreground ? 'ctf-ember-layer ctf-ember-front' : 'ctf-ember-layer';
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.prepend(canvas);
+    return { canvas, context, foreground, particles: [] };
   }
-  function resize(){
-    width=innerWidth;height=innerHeight;const scale=Math.min(devicePixelRatio||1,2);
-    for(const l of layers){l.canvas.width=Math.floor(width*scale);l.canvas.height=Math.floor(height*scale);l.ctx.setTransform(scale,0,0,scale,0,0);l.particles.forEach(p=>l.reset(p,true));}
-    if(!frameId)paint(0);
+
+  function makeParticle(foreground, initial = false) {
+    return {
+      x: Math.random() * width,
+      y: initial ? Math.random() * height : height + 12,
+      radius: foreground ? 1 + Math.random() * 1.5 : .5 + Math.random() * 1.5,
+      speed: foreground ? 16 + Math.random() * 19 : 25 + Math.random() * 35,
+      drift: (Math.random() - .5) * 22,
+      phase: Math.random() * Math.PI * 2,
+      brightness: .4 + Math.random() * .6
+    };
   }
-  function reduced(){
-    if(media.matches||document.body.classList.contains('reduced-motion'))return true;
-    try{return JSON.parse(localStorage.getItem('ctf:settings')||'{}').motion===true;}catch{return false;}
-  }
-  function paint(dt){
-    for(const l of layers){
-      const {ctx,particles}=l;ctx.clearRect(0,0,width,height);
-      for(const p of particles){
-        if(dt){p.y-=p.speed*dt;p.x+=p.drift*dt+Math.sin(p.y*.012)*.25;if(p.y< -15||p.x< -20||p.x>width+20)l.reset(p);}
-        const alpha=Math.max(0,Math.min(1,p.y/(height*.25)))*p.life;
-        ctx.beginPath();ctx.arc(p.x,p.y,p.r*3,0,Math.PI*2);ctx.fillStyle='rgba(255,106,0,'+(alpha*.06)+')';ctx.fill();
-        ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle='rgba(255,164,63,'+(alpha*.6)+')';ctx.fill();
-      }
+
+  function resize() {
+    width = document.documentElement.clientWidth;
+    height = innerHeight;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    const compact = width < 650;
+    for (const { canvas, context, foreground, particles } of layers) {
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      particles.length = foreground ? (compact ? 12 : 22) : (compact ? 30 : 55);
+      for (let i = 0; i < particles.length; i++) particles[i] = makeParticle(foreground, true);
     }
   }
-  function frame(now){
-    frameId=0;if(document.hidden||reduced()){last=0;return;}
-    const dt=last?Math.min((now-last)/1000,.05):0;last=now;paint(dt);frameId=requestAnimationFrame(frame);
+
+  function motionIsReduced() {
+    if (motionPreference.matches || document.body.classList.contains('reduced-motion')) return true;
+    try {
+      return JSON.parse(localStorage.getItem(settingsKey) || '{}')?.motion === true;
+    } catch {
+      return false;
+    }
   }
-  function sync(){
-    cancelAnimationFrame(frameId);frameId=0;last=0;
-    layers.forEach(l=>{l.canvas.hidden=reduced();});
-    if(!document.hidden&&!reduced())frameId=requestAnimationFrame(frame);
+
+  function paint(now) {
+    const seconds = lastFrame === null ? 0 : Math.min((now - lastFrame) / 1000, .05);
+    lastFrame = now;
+    for (const { context, foreground, particles } of layers) {
+      context.clearRect(0, 0, width, height);
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.y -= p.speed * seconds;
+        p.x += (p.drift + Math.sin(p.y * .012 + p.phase) * 16) * seconds;
+        if (p.y < -15 || p.x < -20 || p.x > width + 20) {
+          particles[i] = makeParticle(foreground);
+          continue;
+        }
+        const alpha = Math.max(0, Math.min(1, p.y / (height * .22))) * p.brightness;
+        context.beginPath();
+        context.arc(p.x, p.y, p.radius * 3, 0, Math.PI * 2);
+        context.fillStyle = `rgba(255,106,0,${alpha * .12})`;
+        context.fill();
+        context.beginPath();
+        context.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        context.fillStyle = `rgba(255,164,63,${alpha * .72})`;
+        context.fill();
+      }
+    }
+    frameId = requestAnimationFrame(paint);
   }
-  function init(){
-    // Reuse the homepage's existing two canvases; other pages receive the same layers.
-    layer(document.getElementById('ember-canvas')?'ember-canvas':'ctf-embers-canvas',false,innerWidth<650?30:55);
-    layer(document.getElementById('ember-canvas-foreground')?'ember-canvas-foreground':'ctf-embers-foreground',true,innerWidth<650?8:14);
-    resize();sync();
-    addEventListener('resize',resize,{passive:true});document.addEventListener('visibilitychange',sync);media.addEventListener('change',sync);
-    new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['class']});
+
+  function syncMotion() {
+    const reduced = motionIsReduced();
+    for (const { canvas } of layers) canvas.hidden = reduced;
+    const shouldAnimate = !reduced && !document.hidden;
+    if (shouldAnimate && !frameId) {
+      resize();
+      frameId = requestAnimationFrame(paint);
+    } else if (!shouldAnimate && frameId) {
+      cancelAnimationFrame(frameId);
+      frameId = 0;
+      lastFrame = null;
+    }
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+
+  function init() {
+    const style = document.createElement('style');
+    style.textContent = `
+      body:has(> .ctf-ember-layer) { isolation: isolate; }
+      .ctf-ember-layer {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: -1;
+        opacity: .8;
+      }
+      .ctf-ember-layer.ctf-ember-front { z-index: 2; opacity: .6; }
+      .ctf-ember-layer[hidden] { display: none; }
+    `;
+    document.head.append(style);
+    layers = [makeLayer('ctf-embers-canvas', false), makeLayer('ctf-embers-foreground', true)].filter(Boolean);
+    if (!layers.length) return;
+
+    syncMotion();
+    addEventListener('resize', () => { if (frameId) resize(); }, { passive: true });
+    addEventListener('storage', event => { if (!event.key || event.key === settingsKey) syncMotion(); });
+    document.addEventListener('visibilitychange', syncMotion);
+    motionPreference.addEventListener('change', syncMotion);
+    new MutationObserver(syncMotion).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
 })();

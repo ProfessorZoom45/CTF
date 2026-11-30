@@ -24,7 +24,6 @@ nav{position:fixed;top:0;left:0;width:100%;z-index:1000;background:rgba(13,13,13
 .menu-toggle{display:none;background:none;border:none;color:var(--flame);font-size:1.5rem;cursor:pointer}
 .hero{position:relative;min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden}
 .hero-bg{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 80%,rgba(255,106,0,.12) 0%,rgba(192,57,43,.06) 40%,transparent 70%),var(--coal)}
-#ember-canvas{position:absolute;inset:0;pointer-events:none}
 .hero-content{position:relative;z-index:2;max-width:800px;padding:2rem}
 .hero-tag{font-family:var(--font-label);font-weight:600;font-size:.85rem;letter-spacing:4px;text-transform:uppercase;color:var(--flame);margin-bottom:1rem;opacity:0;animation:fadeUp .8s .3s forwards}
 .hero-title{font-family:var(--font-display);font-size:clamp(3.5rem,10vw,8rem);line-height:.95;letter-spacing:3px;text-transform:uppercase;background:linear-gradient(180deg,var(--white) 30%,var(--flame) 70%,var(--ember) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;opacity:0;animation:fadeUp .8s .5s forwards}
@@ -83,11 +82,11 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:3r
 
 <script defer src="assets/js/embers-bg.js"></script>
 <script src="https://operatorstack.dev/os.js" data-project="pk_k4xr4vnpsizd"></script>
+<link rel="stylesheet" href="assets/css/site-theme.css">
 </head>
 <body>
 <nav><div class="nav-inner">
 <a href="index.html" class="nav-brand">Carry The <span>Flame</span></a>
-<button class="menu-toggle" onclick="document.querySelector('.nav-links').classList.toggle('open')" aria-label="Menu">☰</button>
 <ul class="nav-links">
 <li><a href="rules.html">Rules</a></li>
 <li><a href="cards.html">Cards</a></li>
@@ -98,7 +97,6 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:3r
 
 <section class="hero">
 <div class="hero-bg"></div>
-<canvas id="ember-canvas"></canvas>
 <div class="hero-content">
 <p class="hero-tag">Perfect Timing Gaming · Makairis Holding Group · Buffalo, NY</p>
 <h1 class="hero-title">Carry The Flame</h1>
@@ -186,14 +184,6 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:3r
 <p class="footer-copy">© 2026 Perfect Timing Gaming · Makairis Holding Group · Dr. Zoom & Newz · Buffalo, NY · Consistency > Hype</p>
 </footer>
 
-<script>
-const canvas=document.getElementById('ember-canvas'),ctx=canvas.getContext('2d');let W,H,embers=[];
-function resize(){W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight}
-window.addEventListener('resize',resize);resize();
-class Ember{constructor(){this.reset()}reset(){this.x=Math.random()*W;this.y=H+10;this.r=Math.random()*2.5+.5;this.vx=(Math.random()-.5)*.6;this.vy=-(Math.random()*1.5+.5);this.life=Math.random()*200+100;this.maxLife=this.life;this.hue=Math.random()*30+15}update(){this.x+=this.vx+Math.sin(this.life*.02)*.3;this.y+=this.vy;this.life--;if(this.life<=0||this.y<-10)this.reset()}draw(){const a=this.life/this.maxLife;ctx.beginPath();ctx.arc(this.x,this.y,this.r*a,0,Math.PI*2);ctx.fillStyle=`hsla(${this.hue},100%,55%,${a*.6})`;ctx.fill();ctx.beginPath();ctx.arc(this.x,this.y,this.r*a*2.5,0,Math.PI*2);ctx.fillStyle=`hsla(${this.hue},100%,55%,${a*.08})`;ctx.fill()}}
-for(let i=0;i<80;i++)embers.push(new Ember());
-(function loop(){ctx.clearRect(0,0,W,H);embers.forEach(e=>{e.update();e.draw()});requestAnimationFrame(loop)})();
-</script>
-<script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(()=>{}));}</script>
+<script src="assets/js/browser-app.js"></script>
 </body>
 </html>

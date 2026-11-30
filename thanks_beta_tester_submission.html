@@ -75,22 +75,6 @@ nav{position:fixed;top:0;left:0;width:100%;z-index:1000;background:rgba(13,13,13
   50%{transform:scale(1.04);opacity:1}
 }
 
-/* Floating ember particles */
-.embers-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.ember{
-  position:absolute;width:3px;height:3px;border-radius:50%;
-  background:var(--flame);opacity:0;
-  animation:float-up var(--dur,6s) ease-in var(--delay,0s) infinite;
-}
-.ember::after{content:'';position:absolute;inset:-1px;border-radius:50%;background:var(--amber);opacity:.5;filter:blur(1px)}
-
-@keyframes float-up{
-  0%{transform:translateY(0) translateX(0) scale(1);opacity:0}
-  10%{opacity:.8}
-  80%{opacity:.3}
-  100%{transform:translateY(-220px) translateX(var(--drift,20px)) scale(.2);opacity:0}
-}
-
 /* ── ICON ── */
 .check-wrap{
   position:relative;z-index:2;margin-bottom:2rem;
@@ -219,13 +203,13 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:3r
 }
 </style>
 <script defer src="assets/js/embers-bg.js"></script>
+<link rel="stylesheet" href="assets/css/site-theme.css">
 </head>
 <body>
 
 <!-- NAV (identical structure to all pages) -->
 <nav><div class="nav-inner">
   <a href="index.html" class="nav-brand">Carry The <span>Flame</span></a>
-  <button class="menu-toggle" onclick="document.querySelector('.nav-links').classList.toggle('open')" aria-label="Menu">☰</button>
   <ul class="nav-links">
     <li><a href="rules.html">Rules</a></li>
     <li><a href="play.html?guided=1">Learn to Play</a></li>
@@ -242,8 +226,6 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:3r
   <div class="flame-ring"></div>
   <div class="flame-ring"></div>
 
-  <!-- Floating embers -->
-  <div class="embers-layer" id="embers-layer"></div>
 
   <!-- Check icon -->
   <div class="check-wrap">
@@ -333,26 +315,6 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:3r
 </footer>
 
 <script>
-// ── Floating ember particles ──
-(function(){
-  const layer = document.getElementById('embers-layer');
-  if(!layer) return;
-  const count = 28;
-  for(let i = 0; i < count; i++){
-    const e = document.createElement('div');
-    e.className = 'ember';
-    const left = 20 + Math.random() * 60; // keep them centered-ish
-    const delay = Math.random() * 6;
-    const dur = 5 + Math.random() * 5;
-    const drift = (Math.random() - .5) * 60;
-    const size = 2 + Math.random() * 3;
-    e.style.cssText = `left:${left}%;bottom:${10 + Math.random()*30}%;--delay:${delay}s;--dur:${dur}s;--drift:${drift}px;width:${size}px;height:${size}px;`;
-    layer.appendChild(e);
-  }
-})();
-</script>
-
-<script>
 (function(){
   function buildMailto(data){
     const to='changethewrld@outlook.com';
@@ -420,5 +382,6 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:3r
   catch(e){console.warn('[CTF] OperatorStack load error',e);}
 })();
 </script>
+<script src="assets/js/browser-app.js"></script>
 </body>
 </html>

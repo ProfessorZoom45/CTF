@@ -56,22 +56,6 @@ body {
   overflow-x: hidden;
 }
 
-/* ── FIXED EMBER CANVAS covers viewport at all scroll positions ── */
-#ember-canvas {
-  position: fixed;
-  top: 0; left: 0;
-  width: 100vw; height: 100vh;
-  pointer-events: none;
-  z-index: 0;
-}
-#ember-canvas-foreground {
-  position: fixed;
-  top: 0; left: 0;
-  width: 100vw; height: 100vh;
-  pointer-events: none;
-  z-index: 2;
-}
-
 /* everything content-level floats above canvas */
 .hero, section, .stats-bar, footer {
   position: relative;
@@ -1132,10 +1116,6 @@ body.ctf-nav-pad { padding-top: 0; }
   });
 })();
 </script>
-<!-- FIXED full-viewport ember canvas -->
-<canvas id="ember-canvas"></canvas>
-<canvas id="ember-canvas-foreground"></canvas>
-
 <!-- ══════════════════════════════ HERO ══════════════════════════════ -->
 <section class="hero">
   <p class="hero-eyebrow">Perfect Timing Gaming &nbsp;·&nbsp; Buffalo, NY &nbsp;·&nbsp; Est. 2026</p>
@@ -1593,7 +1573,6 @@ body.ctf-nav-pad { padding-top: 0; }
 </footer>
 
 <script>
-/* The shared embers-bg.js renderer supplies both flame layers. */
 
 /* ══════════════════════════════════════════════════════════════
    SCROLL REVEAL  (.reveal → .vis)

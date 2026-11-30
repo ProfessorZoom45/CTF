@@ -263,6 +263,7 @@ body.ctf-nav-open { overflow: hidden; }
 body.ctf-nav-pad { padding-top: 0; }
 </style>
 
+<link rel="stylesheet" href="assets/css/site-theme.css">
 </head>
 <body>
 <!-- CTF unified nav -->
@@ -413,5 +414,6 @@ document.getElementById('search').addEventListener('input',e=>render(e.target.va
 render();
 </script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(()=>{}));}</script>
+<script src="assets/js/browser-app.js"></script>
 </body>
 </html>

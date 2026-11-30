@@ -6,8 +6,6 @@
   .field { min-height:112px; }
 }
 #tutorial-phase-banner, #p1-skip-battle-banner { margin:8px; }
-.reduced-motion #ctf-embers-canvas, .reduced-motion #ctf-embers-foreground { display:none; }
-@media (prefers-reduced-motion:reduce) { #ctf-embers-canvas, #ctf-embers-foreground { display:none; } }
 
 /* Shared duel playmat */
 @property --playmat-flame-angle {
