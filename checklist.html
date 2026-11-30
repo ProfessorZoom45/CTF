@@ -276,7 +276,7 @@
       <button class="menu-toggle" onclick="document.querySelector('.nav-links').classList.toggle('open')" aria-label="Menu">☰</button>
       <ul class="nav-links">
         <li><a href="rules.html">Rules</a></li>
-        <li><a href="first-five-forge.html">Learn to Play</a></li>
+        <li><a href="play.html?guided=1">Learn to Play</a></li>
         <li><a href="https://discord.gg/cKj3ayt2Mp">Join Our Discord</a></li>
         <li><a href="glossary.html">Glossary</a></li>
         <li><a href="submit.html">Submit Cards</a></li>
@@ -287,7 +287,7 @@
 
   <div class="page-header">
     <h1>Beta Checklist</h1>
-    <p>Track and document your progress toward beta readiness. Check off each item as it is completed or verified. Progress is saved locally in your browser.</p>
+    <p>Use this checklist to test the Beta. Check each item after you verify it. Your progress saves in this browser.</p>
   </div>
 
   <main class="content">
@@ -300,7 +300,7 @@
       <ul class="task-list">
         <li class="task-item"><input type="checkbox" id="chi-starts"><label for="chi-starts">Chi starts at 10,000 everywhere</label></li>
         <li class="task-item"><input type="checkbox" id="win-paths"><label for="win-paths">3 win paths work correctly: Chi KO / 7 Kills / 7 Extractions</label></li>
-        <li class="task-item"><input type="checkbox" id="paths-no-mix"><label for="paths-no-mix">Paths do not mix</label></li>
+        <li class="task-item"><input type="checkbox" id="paths-no-mix"><label for="paths-no-mix">Each win condition is tracked separately</label></li>
         <li class="task-item"><input type="checkbox" id="turn-structure"><label for="turn-structure">Turn structure always stays at 7 phases</label></li>
         <li class="task-item"><input type="checkbox" id="p1-no-attack"><label for="p1-no-attack">P1 Turn 1 draws but cannot attack</label></li>
         <li class="task-item"><input type="checkbox" id="shotgun-rule"><label for="shotgun-rule">Shotgun Rule works on every Special Spawn</label></li>
@@ -496,8 +496,8 @@
       </ul>
     </div>
     <div class="checklist-section" id="section-blockers">
-      <h2>Beta Blockers</h2>
-      <p style="color: var(--cream); margin-bottom: .8rem;">Do not call it Beta unless all of these are true:</p>
+      <h2>Issues to resolve before release</h2>
+      <p style="color: var(--cream); margin-bottom: .8rem;">Check these before releasing an update.</p>
       <ul class="task-list">
         <li class="task-item"><input type="checkbox" id="blocker-rules-engine"><label for="blocker-rules-engine">Rules engine is trustworthy</label></li>
         <li class="task-item"><input type="checkbox" id="blocker-multiplayer"><label for="blocker-multiplayer">Multiplayer is stable enough for repeated live matches</label></li>
@@ -508,8 +508,8 @@
       </ul>
     </div>
     <div class="checklist-section" id="section-decision">
-      <h2>Beta Decision Box</h2>
-      <p style="color: var(--cream); margin-bottom: .8rem;">Call it Beta only when:</p>
+      <h2>Release readiness</h2>
+      <p style="color: var(--cream); margin-bottom: .8rem;">Review these tests before you approve a release.</p>
       <ul class="task-list">
         <li class="task-item"><input type="checkbox" id="decision-features"><label for="decision-features">90%+ of intended beta features work reliably</label></li>
         <li class="task-item"><input type="checkbox" id="decision-bugs"><label for="decision-bugs">Critical rule bugs are rare</label></li>
@@ -523,7 +523,7 @@
     <div class="footer-brand">CARRY THE FLAME</div>
     <div class="footer-links">
       <a href="rules.html">Rules</a>
-      <a href="first-five-forge.html">Learn to Play</a>
+      <a href="play.html?guided=1">Learn to Play</a>
       <a href="https://discord.gg/cKj3ayt2Mp">Join Our Discord</a>
       <a href="glossary.html">Glossary</a>
       <a href="submit.html">Submit Cards</a>

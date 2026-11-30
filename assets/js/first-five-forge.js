@@ -2,11 +2,11 @@ import {hasGreatName, validateTrickEffect, validateTriggerTiming} from './forge-
 const TREE_URL = new URL('../../ALPHA/forge-review-data.json', import.meta.url);
 const STORAGE_KEY = 'ctf:first-five-forge:v1';
 const SLOTS = [
-  {title:'Foundation Catalyst 1',kind:'low',rank:[1,4],maxPressure:1800,maxCounter:2000,intro:'Build the first card you could put on the field without a Tribute.',points:['Draw one card during Draw Phase.','A Rank 1–4 Catalyst can be Normal Spawned without a Tribute.','Pressure attacks; Counter Pressure protects a defending Catalyst.']},
-  {title:'Foundation Catalyst 2',kind:'low',rank:[1,4],maxPressure:1800,maxCounter:2000,intro:'Give your opening plan a second low-Rank Catalyst.',points:['Choose Pressure or Counter Pressure position when you place a Catalyst.','When attacking a defending Catalyst, compare Pressure with Counter Pressure.','Your first three Catalysts share 4,500 Pressure and 4,500 Counter Pressure.']},
-  {title:'High-Rank Catalyst',kind:'high',rank:[6,7],maxPressure:2500,maxCounter:2500,intro:'Create the stronger card your early Catalysts can help bring out.',points:['Rank 6 Normal Spawns require one Tribute.','Rank 7 Normal Spawns require two Tributes.','Plan the cost before spending your field presence.']},
+  {title:'Foundation Catalyst 1',kind:'low',rank:[1,4],maxPressure:1800,maxCounter:2000,intro:'Build a Rank 1–4 Catalyst you can Normal Spawn without a Tribute.',points:['Draw one card during Draw Phase.','A Rank 1–4 Catalyst can be Normal Spawned without a Tribute.','Pressure attacks; Counter Pressure protects a defending Catalyst.']},
+  {title:'Foundation Catalyst 2',kind:'low',rank:[1,4],maxPressure:1800,maxCounter:2000,intro:'Build a second Rank 1–4 Catalyst. Decide whether you want it to attack or defend.',points:['Choose Pressure or Counter Pressure position when you place a Catalyst.','When attacking a defending Catalyst, compare Pressure with Counter Pressure.','Your first three Catalysts share 4,500 Pressure and 4,500 Counter Pressure.']},
+  {title:'High-Rank Catalyst',kind:'high',rank:[6,7],maxPressure:2500,maxCounter:2500,intro:'Build a Rank 6 or 7 Catalyst. Decide which early Catalyst you could Tribute to bring it out.',points:['Rank 6 Normal Spawns require one Tribute.','Rank 7 Normal Spawns require two Tributes.','Check that you have enough eligible Catalysts before trying to Spawn this card.']},
   {title:'Great Fusion Catalyst',kind:'fusion',rank:[1,12],maxPressure:3200,maxCounter:3200,intro:'Combine exactly two of your first three Catalysts.',points:['The Fusion lives in the Fusion Deck.','Choose two distinct, exact material cards and write their requirements.','Its Pressure and Counter Pressure cannot exceed the chosen materials combined.']},
-  {title:'Palm or Concealed Trick',kind:'trick',intro:'Finish with one effect that interacts with a Catalyst.',points:['Palm and Concealed Tricks have different timing and placement.','Name the Trick for what its effect actually does.','Save this fifth card, then review all five in Lesson 6.']}
+  {title:'Palm or Concealed Trick',kind:'trick',intro:'Choose a Palm or Concealed Trick and write one effect that interacts with a Catalyst.',points:['Palm and Concealed Tricks have different timing and placement.','Name the Trick for what its effect actually does.','Save this fifth card, then review all five in Lesson 6.']}
 ];
 const ZF1_REFERENCES = [
   {numbers:[25],note:'Dr Zoom is a Rank 1 Normal Catalyst. Its printed Pressure and Counter Pressure show the two battle values you will set for your own first card.'},
@@ -14,7 +14,7 @@ const ZF1_REFERENCES = [
   {numbers:[22,20],note:'Ace The Goat and Newz The Great Watcher are Rank 6 ZF1 Catalysts. Each needs a Tribute for a Normal Spawn.'},
   {numbers:[21,20,23],note:'Destin The Great Warlord prints its Fusion materials. Newz The Great Watcher and Ace The Great show a valid pair named by those requirements.'},
   {numbers:[11,12],note:'Rapier is an Equip Palm Trick that changes battle math. The Great One is a Concealed Trick with a Chi cost and an activation condition.'},
-  {numbers:[25,19,22,21,11],note:'Review one ZF1 example for each of your five card roles. Your new drafts still follow the final forge tree; these ZF1 names and printed card text stay as supplied.'}
+  {numbers:[25,19,22,21,11],note:'Use the ZF1 cards as examples as you check your ranks, effects, and materials.'}
 ];
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -35,7 +35,7 @@ function load() {
 }
 function save() {
   try {localStorage.setItem(STORAGE_KEY,JSON.stringify({version:2,cards,step,complete,savedLessons,savedAt:new Date().toISOString()}));$('save-status').textContent='Draft saved in this browser.';}
-  catch {$('save-status').textContent='Browser storage unavailable. Download your draft JSON.';}
+  catch {$('save-status').textContent='This browser couldn’t save your draft. Download a copy to keep your work.';}
 }
 function choices(options,value){return options.map(x=>`<option value="${esc(x)}"${x===value?' selected':''}>${esc(x)}</option>`).join('');}
 function field(label,key,value,extra='',className=''){return `<label class="${className}">${esc(label)}<input data-field="${key}" value="${esc(value)}" ${extra}></label>`;}
@@ -112,7 +112,7 @@ function renderReview(){
   $('step-title').textContent='Review & finalize all five';
   $('step-intro').textContent='Check the five cards you saved in Lessons 1–5. Edit any card before finalizing the package.';
   $('class-badge').textContent='Five-card package';
-  $('lesson-points').innerHTML=['Confirm each card name and its game role.','Check the Catalyst stats, Fusion materials, and Trick effect together.','Finalize the private draft package before opening the guided battle.'].map(point=>`<li>${esc(point)}</li>`).join('');
+  $('lesson-points').innerHTML=['Confirm each card name and its game role.','Check the Catalyst stats, Fusion materials, and Trick effect together.','Finalize your five cards to unlock a private practice duel or submit them for review.'].map(point=>`<li>${esc(point)}</li>`).join('');
   renderZf1References();
   $('form-fields').classList.add('review-grid');
   $('form-fields').innerHTML=cards.map((card,i)=>{

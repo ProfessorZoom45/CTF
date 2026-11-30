@@ -6,13 +6,13 @@
 <title>Play — Carry The Flame</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0d0d0d">
-<meta name="description" content="Request access to the exclusive Carry The Flame alpha through the Perfect Timing Gaming Discord.">
+<meta name="description" content="Learn Carry The Flame in a guided match, practice against the CPU, or challenge a friend. The Beta is free to play.">
 <link rel="icon" type="image/png" href="assets/img/ctf-mark.png">
 <link rel="apple-touch-icon" href="assets/img/ctf-mark.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Carry The Flame">
 <meta property="og:title" content="Play — Carry The Flame">
-<meta property="og:description" content="The exclusive Carry The Flame alpha is available by request in the Perfect Timing Gaming Discord.">
+<meta property="og:description" content="Choose Guided Play, CPU, Hot-Seat, Solo Sandbox, or a private Friend Room in the free Beta.">
 <meta property="og:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="Carry The Flame flaming torch logo">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Play — Carry The Flame">
-<meta name="twitter:description" content="The exclusive Carry The Flame alpha is available by request in the Perfect Timing Gaming Discord.">
+<meta name="twitter:description" content="Choose Guided Play, CPU, Hot-Seat, Solo Sandbox, or a private Friend Room in the free Beta.">
 <meta name="twitter:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta name="twitter:image:alt" content="Carry The Flame flaming torch logo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -784,14 +784,14 @@ body.ctf-nav-pad { padding-top: 0; }
 <div class="epm-overlay" id="end-phase-modal" aria-hidden="true" role="dialog" aria-labelledby="epm-title" aria-describedby="epm-sub">
   <div class="epm-card">
     <header class="duel-window-bar"><h3 id="epm-title">End Phase</h3></header>
-    <div class="epm-sub" id="epm-sub">Pick ONE End Phase action below, or end your turn.</div>
+    <div class="epm-sub" id="epm-sub">Choose an available End Phase action or end your turn.</div>
     <div class="epm-sacrifice-row">
       <button class="epm-btn" id="epm-extract"  onclick="doEndPhaseFromModal('extraction')">Extraction</button>
       <button class="epm-btn" id="epm-rescue"   onclick="doEndPhaseFromModal('rescue')">Rescue</button>
       <button class="epm-btn" id="epm-destroy"  onclick="doEndPhaseFromModal('destroyTrick')">Destroy Trick</button>
     </div>
     <button class="epm-endturn" onclick="doEndPhaseFromModal('endTurn')">End Turn</button>
-    <div class="epm-note">Disabled buttons mean that action's requirements aren't met right now.</div>
+    <div class="epm-note">Your field and Box determine which actions are available.</div>
   </div>
 </div>
 
@@ -866,18 +866,17 @@ body.ctf-nav-pad { padding-top: 0; }
 <img class="ctf-brand-image ctf-brand-horizontal" src="assets/img/carry-the-flame-horizontal.png" alt="Carry The Flame">
 <img class="ctf-brand-image ctf-brand-vertical" src="assets/img/carry-the-flame-vertical.png" alt="Carry The Flame">
 <div class="lobby-title">Play Carry The Flame</div>
-<div class="lobby-sub">Learn the rules, build a deck, and play against the CPU or a friend in your browser.</div>
-<div class="lobby-note"><strong>New player?</strong> Play a guided duel with a starter deck, then create your first five cards in the Forge.</div>
+<div class="lobby-sub">Choose how you want to play, then pick a starter deck or one you built.</div>
+<div class="lobby-note"><strong>New to CTF?</strong> Choose Guided Play to learn the seven phases. After your first match, try creating five cards in the Forge.</div>
 <div class="lobby-note" id="forge-practice-status" hidden><span role="status"></span> <a href="first-five-forge.html">Return to Forge</a></div>
 <p class="duel-rotate-hint">Rotate your device to see the board and controls side by side.</p>
-<section class="ctf-alpha-panel" aria-label="Carry The Flame alpha download information">
+<section class="ctf-alpha-panel" aria-label="Beta help and feedback">
   <img class="ctf-alpha-panel__badge" src="assets/img/ctf-torch-badge.png" alt="Carry The Flame torch badge">
   <div>
-    <p class="ctf-alpha-panel__eyebrow">Perfect Timing Gaming</p>
-    <h2 class="ctf-alpha-panel__title">Your Table Is Ready</h2>
-    <p class="ctf-alpha-panel__copy">Start with the guided tutorial, practice against the CPU, or share a local hot-seat match. Your decks and Forge drafts save in this browser.</p>
+    <h2 class="ctf-alpha-panel__title">Need help with a duel?</h2>
+    <p class="ctf-alpha-panel__copy">Ask about a rule, report a problem, or find a practice partner in the CTF Discord.</p>
     <div class="ctf-alpha-panel__actions">
-      <a class="lb-btn lb-btn-fire" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Join Perfect Timing Gaming Discord</a>
+      <a class="lb-btn lb-btn-fire" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Join Discord for Q&amp;A</a>
     </div>
   </div>
 </section>
@@ -889,15 +888,15 @@ body.ctf-nav-pad { padding-top: 0; }
   <button class="lb-btn lb-btn-ghost" type="button" data-duel-fullscreen>Fullscreen</button>
   <a class="lb-btn lb-btn-ghost" href="index.html#game-hub">Game Hub</a>
   <a class="lb-btn lb-btn-ghost" href="assets/img/board-diagram.html">Board Map</a>
-  <a class="lb-btn lb-btn-ghost" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Alpha Discord</a>
+  <a class="lb-btn lb-btn-ghost" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Discord</a>
   <span class="net-pill" id="net-state">Offline</span>
   <button class="lb-btn lb-btn-ghost" id="reconnect-btn" onclick="reconnectRoom()" style="display:none">Reconnect</button>
   <button class="lb-btn lb-btn-ghost" id="install-btn" onclick="installApp()" style="display:none">Install App</button>
 </div>
-<div class="lobby-note" id="friend-room-note">Create a private room and share its code with a friend. The referee runs the duel.</div>
+<div class="lobby-note" id="friend-room-note">For an online duel, create a private room and send your friend the invite link or room code.</div>
 
 <div class="lobby-box">
-<h3>Select Deck</h3>
+<h3>Choose your deck</h3>
 <div class="deck-select" id="deck-select"></div>
 <div class="cpu-lobby-controls" id="cpu-controls" aria-labelledby="cpu-controls-title">
   <h4 id="cpu-controls-title">Player vs CPU</h4>
@@ -1093,7 +1092,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <details class="tutorial-panel" id="tutorial-panel">
   <summary class="tutorial-guide-heading">Walkthrough matches</summary>
   <h4 id="tutorial-title">Tutorial</h4>
-  <p id="tutorial-copy">Start the 5-match tutorial from the lobby.</p>
+  <p id="tutorial-copy">Choose Guided Play in the lobby to start the five-match tutorial.</p>
   <div class="tutorial-progress" id="tutorial-progress"></div>
   <ul class="tutorial-list" id="tutorial-points"></ul>
   <div class="tutorial-actions">
@@ -1101,7 +1100,7 @@ body.ctf-nav-pad { padding-top: 0; }
     <button class="act-btn act-btn-ghost" id="tutorial-exit-btn" onclick="exitTutorial()" style="display:none">Exit Tutorial</button>
   </div>
   <div class="tutorial-links">
-    <a class="act-btn act-btn-fire" href="first-five-forge.html">Review First Five FORGE Drafts</a>
+    <a class="act-btn act-btn-fire" href="first-five-forge.html">Open your first five Forge cards</a>
     <a class="act-btn act-btn-ghost" href="rules.html#combat" target="_blank" rel="noopener">Battle Basics</a>
     <a class="act-btn act-btn-ghost" href="rules.html#libra" target="_blank" rel="noopener">Libra Rules</a>
   </div>
@@ -1342,7 +1341,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <script src="assets/js/forge-practice.js"></script>
 <script src="assets/js/duel-cues.js?v=turn-cues-20261130"></script>
 <script src="assets/js/ctf-profile.js?v=player-profile-1"></script>
-<script src="play_inline.js?v=player-profile-1"></script>
+<script src="play_inline.js?v=beta-copy-20261130"></script>
 <script src="assets/js/friend-duel.js?v=turn-cues-20261130"></script>
 
 <div id="duel-display-status" class="duel-display-status" role="status" hidden></div>

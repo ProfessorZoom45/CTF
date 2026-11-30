@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0d0d0d">
-  <meta name="description" content="Create one Carry The Flame FORGE card per lesson, review all five in Lesson 6, then enter the guided battle.">
-  <title>First Five FORGE Cards | Carry The Flame</title>
+  <meta name="description" content="Create five cards in Forge. Review your set, try it in a private duel, or submit it for review.">
+  <title>Create Five Cards | Carry The Flame</title>
   <link rel="canonical" href="https://professorzoom45.github.io/CTF/first-five-forge.html">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Carry The Flame">
   <meta property="og:url" content="https://professorzoom45.github.io/CTF/first-five-forge.html">
   <meta property="og:title" content="Forge Your First Five Cards | Carry The Flame">
-  <meta property="og:description" content="Create one card in each of five lessons. Review and finalize all five in Lesson 6, then enter a guided battle.">
+  <meta property="og:description" content="Use the Forge lessons to build five cards. Try them in a private duel or submit them for review.">
   <meta property="og:image" content="https://professorzoom45.github.io/CTF/assets/img/ctf-social-preview.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
   <meta property="og:image:alt" content="Carry The Flame torch and CTF logo on a dark background">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Forge Your First Five Cards | Carry The Flame">
-  <meta name="twitter:description" content="Five card lessons, one final review, then a guided battle.">
+  <meta name="twitter:description" content="Build five cards and test them in a private duel before submitting them for review.">
   <meta name="twitter:image" content="https://professorzoom45.github.io/CTF/assets/img/ctf-social-preview.png">
   <meta name="twitter:image:alt" content="Carry The Flame torch and CTF logo on a dark background">
   <link rel="icon" href="assets/img/ctf-mark.png" type="image/png">
@@ -31,7 +31,7 @@
   <script src="assets/js/ctf-unified-nav.js?v=index-menu-2026-09-25" defer></script>
   <script src="assets/js/zf1-tutorial-data.js?v=zf1-lessons-2026-09-25"></script>
   <script src="assets/js/forge-practice.js"></script>
-  <script type="module" src="assets/js/first-five-forge.js?v=zf1-lessons-2026-09-25"></script>
+  <script type="module" src="assets/js/first-five-forge.js?v=beta-copy-20261130"></script>
 <link rel="stylesheet" href="assets/css/site-theme.css">
 </head>
 <body>
@@ -59,14 +59,14 @@
 </nav>
   <div class="shell">
 
-    <section class="hero"><div><span class="eyebrow">Six card creation lessons</span><h1>Forge your first five.<br><em>Learn as you create.</em></h1><p>Create and save one card in each of Lessons 1–5: two low-Rank Catalysts, one high-Rank Catalyst, a Great Fusion, and a Trick. In Lesson 6, review and finalize all five together.</p><p>New to Carry The Flame? <a href="play.html?guided=1">Play a guided duel first.</a></p></div><div class="hero-badge"><strong>5</strong><span>FORGE cards</span></div></section>
-    <div class="notice"><b>Draft mode:</b> Save and download your five cards, then try them against the ZF1 starter deck in a private guided duel. Approved cards enter the shared database after review.</div>
+    <section class="hero"><div><h1>Create your first<br><em>five cards</em></h1><p>Save one card per lesson. Build two low-Rank Catalysts, one high-Rank Catalyst, a Great Fusion, and a Trick. Review the full set in Lesson 6.</p><p>New to CTF? <a href="play.html?guided=1">Start with a guided duel.</a> It shows where your cards fit into a turn.</p></div><div class="hero-badge"><strong>5</strong><span>FORGE cards</span></div></section>
+    <div class="notice">Your drafts save in this browser. Download a backup any time. You can test the set privately before you submit it for review.</div>
     <div class="layout">
-      <aside class="rail"><h2>Your path</h2><ol id="step-rail"></ol><div class="pool"><b>Shared Catalyst pools</b><p id="pool-pressure">Pressure 0 / 4,500</p><div class="meter"><span id="pressure-meter"></span></div><p id="pool-counter">Counter Pressure 0 / 4,500</p><div class="meter"><span id="counter-meter"></span></div></div><div class="rail-actions"><button id="download-draft" type="button">Download draft JSON</button><button id="reset-draft" type="button" class="quiet">Start a new draft</button><p id="save-status" role="status">Loading your draft…</p></div></aside>
-      <main class="creator" id="forge-form"><div class="creator-head"><div><span class="eyebrow" id="step-count">Lesson 1 of 6</span><h2 id="step-title">Foundation Catalyst 1</h2><p id="step-intro"></p></div><span class="class-badge" id="class-badge">Normal or Effect</span></div><div class="play-lesson"><span class="eyebrow">Play lesson</span><ul id="lesson-points"></ul></div><section class="zf1-reference" aria-labelledby="zf1-reference-title"><div class="zf1-reference-head"><div><span class="eyebrow">Cards from the supplied ZF1 set</span><h3 id="zf1-reference-title">See the lesson in a card</h3></div><p id="zf1-reference-note"></p></div><div id="zf1-reference-cards" class="zf1-reference-grid"></div></section><div id="form-fields" class="form-fields"></div><div id="form-error" class="form-error" role="alert"></div><div class="form-actions"><button id="back-step" type="button">← Previous lesson</button><button id="next-step" type="button" class="primary">Save card &amp; continue →</button></div><section id="complete-panel" class="complete-panel" hidden><h3>Five drafts finalized</h3><p>Try your cards in a private guided duel against the ZF1 starter deck, or build a deck with cards already in the database.</p><a class="primary link-button" href="play.html?forgePractice=1">Practice with your Forge cards</a><a href="deckbuilder.html">Build a deck from the card database</a></section></main>
+      <aside class="rail"><h2>Lessons</h2><ol id="step-rail"></ol><div class="pool"><b>Points for your first three Catalysts</b><p id="pool-pressure">Pressure 0 / 4,500</p><div class="meter"><span id="pressure-meter"></span></div><p id="pool-counter">Counter Pressure 0 / 4,500</p><div class="meter"><span id="counter-meter"></span></div></div><div class="rail-actions"><button id="download-draft" type="button">Download Draft Backup</button><button id="reset-draft" type="button" class="quiet">Start a new draft</button><p id="save-status" role="status">Loading your draft…</p></div></aside>
+      <main class="creator" id="forge-form"><div class="creator-head"><div><span class="eyebrow" id="step-count">Lesson 1 of 6</span><h2 id="step-title">Foundation Catalyst 1</h2><p id="step-intro"></p></div><span class="class-badge" id="class-badge">Normal or Effect</span></div><div class="play-lesson"><span class="eyebrow">Play lesson</span><ul id="lesson-points"></ul></div><section class="zf1-reference" aria-labelledby="zf1-reference-title"><div class="zf1-reference-head"><div><span class="eyebrow">ZF1 examples</span><h3 id="zf1-reference-title">See how this card works</h3></div><p id="zf1-reference-note"></p></div><div id="zf1-reference-cards" class="zf1-reference-grid"></div></section><div id="form-fields" class="form-fields"></div><div id="form-error" class="form-error" role="alert"></div><div class="form-actions"><button id="back-step" type="button">← Previous lesson</button><button id="next-step" type="button" class="primary">Save card &amp; continue →</button></div><section id="complete-panel" class="complete-panel" hidden><h3>Five drafts finalized</h3><p>Test your five cards against the ZF1 starter deck, build a deck from the public card database, or submit your set for review.</p><a class="primary link-button" href="play.html?forgePractice=1">Practice with your Forge cards</a><a href="deckbuilder.html">Build a deck from the card database</a><a href="submit-forge.html">Submit your set for review</a></section></main>
     </div>
-    <section class="quick-reference"><span class="eyebrow">What matters first</span><h2>A small rules map</h2><div class="reference-grid"><article><b>Draw &amp; Spawn</b><p>Draw one card in Draw Phase. Rank 1–4 Normal Spawns need no Tribute; Rank 6 needs one and Rank 7 needs two.</p></article><article><b>Pressure &amp; Counter Pressure</b><p>Pressure attacks. Counter Pressure protects a defending Catalyst. Compare the right numbers before declaring a battle.</p></article><article><b>Fusion &amp; Tricks</b><p>Fusion follows exact printed material requirements. Palm and Concealed Tricks have different timing and placement.</p></article><article><b>Three win paths</b><p>Reduce opposing Chi to zero, reach seven Kills, or reach seven Extractions. The tutorial starts with the core turn loop.</p></article></div></section>
-    <footer>Carry The Flame · Six-lesson FORGE onboarding · Local draft tutorial</footer>
+    <section class="quick-reference"><h2>Rules to keep handy</h2><div class="reference-grid"><article><b>Draw &amp; Spawn</b><p>Draw one card in Draw Phase. Rank 1–4 Normal Spawns need no Tribute; Rank 6 needs one and Rank 7 needs two.</p></article><article><b>Pressure &amp; Counter Pressure</b><p>Use the attacker’s Pressure. Compare it with the defender’s Pressure or Counter Pressure, depending on its position.</p></article><article><b>Fusion &amp; Tricks</b><p>Check the printed materials for a Fusion Spawn. For a Trick, check when and where you can play it.</p></article><article><b>Three win paths</b><p>Win by reducing the opponent’s Chi to zero, earning seven Kills, or scoring seven Extractions.</p></article></div></section>
+    <footer>Carry The Flame</footer>
   </div>
 <script src="assets/js/browser-app.js"></script>
 </body>

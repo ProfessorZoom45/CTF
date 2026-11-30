@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>The Forge — Carry The Flame</title>
+<title>Deck Workshop | Carry The Flame</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0d0d0d">
-<meta name="description" content="Build, search, import, and export Carry The Flame Alpha decks from the complete 41-set card collection.">
+<meta name="description" content="Build and check a deck for the Beta. Load a starter deck, import a deck code, or choose cards from the database.">
 <link rel="icon" type="image/png" href="assets/img/ctf-mark.png">
 <link rel="apple-touch-icon" href="assets/img/ctf-mark.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Carry The Flame">
-<meta property="og:title" content="The Forge — Carry The Flame">
+<meta property="og:title" content="Deck Workshop | Carry The Flame">
 <meta property="og:description" content="Forge and refine your Carry The Flame deck with the browser-based The Forge builder.">
 <meta property="og:image" content="https://professorzoom45.github.io/CTF/assets/img/the-forge-branded-background.png">
 <meta property="og:image:type" content="image/png">
@@ -19,7 +19,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Carry The Flame flaming torch logo">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="The Forge — Carry The Flame">
+<meta name="twitter:title" content="Deck Workshop | Carry The Flame">
 <meta name="twitter:description" content="Forge and refine your Carry The Flame deck with the browser-based The Forge builder.">
 <meta name="twitter:image" content="https://professorzoom45.github.io/CTF/assets/img/the-forge-branded-background.png">
 <meta name="twitter:image:alt" content="Carry The Flame flaming torch logo">
@@ -357,7 +357,7 @@ body.ctf-nav-pad { padding-top: 0; }
     <ul class="nav-links" id="ctf-nav-list">
       <li><a href="index.html">Home</a></li>
       <li><a href="rules.html">Rules</a></li>
-      <li><a href="first-five-forge.html">Learn to Play</a></li>
+      <li><a href="play.html?guided=1">Learn to Play</a></li>
       <li><a href="https://discord.gg/cKj3ayt2Mp">Join Our Discord</a></li>
       <li><a href="glossary.html">Glossary</a></li>
       <li><a href="About_Us.html">About</a></li>
@@ -404,7 +404,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <!-- LEFT — CARD POOL -->
 <div class="pool">
 <div class="pool-header">
-<h2 id="collection">Card Collection — <span id="pool-total">0</span> cards</h2>
+<h2 id="collection">Card Database — <span id="pool-total">0</span> cards</h2>
 <div class="pool-filters">
 <input type="text" id="pq" placeholder="Search name, kind, effect, set, or card ID...">
 <div class="pool-row">
@@ -438,9 +438,9 @@ body.ctf-nav-pad { padding-top: 0; }
 <div class="deck-area">
 <div class="alpha-builder-brand">
   <div class="forge-mark" aria-hidden="true">⚒</div>
-  <div><h1>The Forge</h1><p>Forge your Deck of cards for battle.</p></div>
+  <div><h1>Deck Workshop</h1><p>Start with a preset deck or choose cards from the collection. Check your deck before taking it into a duel.</p></div>
 </div>
-<p id="deck-profile-status" role="status">Decks are saved on this device. <a data-ctf-account href="https://carry-the-flame-online.dr-zoom.chatgpt.site/account">Sign in for cloud saves</a>.</p>
+<p id="deck-profile-status" role="status">Your decks save on this device. <a data-ctf-account href="https://carry-the-flame-online.dr-zoom.chatgpt.site/account">Sign in to save decks across devices</a>.</p>
 <div class="deck-toolbar">
 <input type="text" class="deck-name" id="deck-name" value="My CTF Deck" placeholder="Deck Name...">
 <select id="starter-select" class="starter-select" onchange="loadStarterDeck()"><option value="">Load Starter Deck…</option></select>
@@ -453,23 +453,23 @@ body.ctf-nav-pad { padding-top: 0; }
 <input id="deck-file" type="file" accept=".txt,.deck,.cnl,text/plain,*/*" hidden onchange="importDeckFile(this.files[0])">
 <button class="btn btn-ghost" onclick="undoDeck()" id="undo-btn">Undo</button>
 <button class="btn btn-ghost" onclick="redoDeck()" id="redo-btn">Redo</button>
-<button class="btn btn-ghost" id="deck-vault-save" onclick="saveDeckVault()">Save Vault</button>
-<button class="btn btn-ghost" id="deck-device-save" onclick="saveDeckLocal()">Save Active</button>
+<button class="btn btn-ghost" id="deck-vault-save" onclick="saveDeckVault()">Save to Device Vault</button>
+<button class="btn btn-ghost" id="deck-device-save" onclick="saveDeckLocal()">Save Device Draft</button>
 <button class="btn btn-green" onclick="launchPlayWithDeck()">Play This Deck</button>
-<button class="btn btn-ghost" id="deck-device-load" onclick="loadDeckLocal()">Load Active</button>
+<button class="btn btn-ghost" id="deck-device-load" onclick="loadDeckLocal()">Load Device Draft</button>
 <button class="btn btn-red" onclick="clearDeck()">Clear</button>
 <button class="btn btn-ghost" id="deck-profile-delete" onclick="removeProfileDeck()" hidden>Remove Saved Deck</button>
 <select id="chi-order" class="starter-select" onchange="renderForgeAnalysis()"><option value="low">Chi: Low → High</option><option value="high">Chi: High → Low</option></select>
 <span class="forge-save-state" id="forge-save-state">ALL CHANGES SAVED</span>
 </div>
 
-<div class="forge-analysis" id="forge-analysis" role="status">CHI ACTIVATION CURVE · Waiting for deck data…</div>
+<div class="forge-analysis" id="forge-analysis" role="status">Add cards to see their Chi costs.</div>
 
 <div class="valid" id="valid"></div>
 <div class="valid" style="margin-top:.8rem">
-  <div class="vr"><span class="dot dot-ok"></span><strong>Alpha Collection:</strong>&nbsp; 41 updated sets · 1,599 active cards · artwork fallback checked</div>
-  <div class="vr"><span class="dot dot-ok"></span><strong>Locked rules source:</strong>&nbsp; <span data-ctf="ui.mainDeckRange">40–60</span> main · <span data-ctf="ui.fusionDeckRange">0–15</span> fusion · <span data-ctf="ui.sideDeckRange">0–15</span> side · <span data-ctf="ui.greatCap">5</span> Great Main + <span data-ctf="ui.greatFusionCap">5</span> Great Fusion</div>
-  <div class="import-status" id="import-status" role="status">Import Reese-style <code>quantity|Set|Card Name</code> files or a versioned <code>CTF-FORGE-1:</code> code. Click removes a card; right-click moves Main ↔ Side.</div>
+  <div class="vr"><span class="dot dot-ok"></span><strong>Choosing cards</strong> &nbsp; Select a card to add it to your deck. Use the filters to find one by type, set, or effect.</div>
+  <div class="vr"><span class="dot dot-ok"></span><strong>Deck limits</strong> &nbsp; <span data-ctf="ui.mainDeckRange">40–60</span> main · <span data-ctf="ui.fusionDeckRange">0–15</span> fusion · <span data-ctf="ui.sideDeckRange">0–15</span> side · <span data-ctf="ui.greatCap">5</span> Great Main + <span data-ctf="ui.greatFusionCap">5</span> Great Fusion</div>
+  <div class="import-status" id="import-status" role="status">Paste a Forge code or open a deck file to import it. Select a card in your deck to remove it, or right-click it to move it between Main and Substitute.</div>
 </div>
 
 <!-- MAIN DECK -->
@@ -541,7 +541,7 @@ const isGreatCard = CTFDeckUtils.isGreatCard;
 const GREAT_CFG = (window.CTF_CONFIG && window.CTF_CONFIG.game && window.CTF_CONFIG.game.great) || {maxPerName:1,maxPerDeck:5};
 
 if(!ALL_CARDS.length){
- document.querySelector('.builder').innerHTML='<div style="grid-column:1/-1;padding:4rem 2rem;text-align:center"><h2 style="color:#ff6a00;font-family:Bebas Neue,sans-serif;font-size:2rem;margin-bottom:1rem">Card Database Not Loaded</h2><p style="color:#e8e0d0;max-width:500px;margin:0 auto;line-height:1.7">Make sure <code style="color:#ff6a00">data.js</code> is in the same folder as this HTML file. All site files must be deployed together in the repo structure.</p><p style="color:#888;margin-top:1rem;font-size:.85rem">Required files: index.html, rules.html, cards.html, deckbuilder.html, play.html, glossary.html, submit.html, data.js</p></div>';
+ document.querySelector('.builder').innerHTML='<div style="grid-column:1/-1;padding:4rem 2rem;text-align:center"><h2 style="color:#ff6a00;font-family:Bebas Neue,sans-serif;font-size:2rem;margin-bottom:1rem">The card database didn’t load</h2><p style="color:#e8e0d0;max-width:500px;margin:0 auto;line-height:1.7">Reload the page and try again. If the cards still don’t appear, let us know on Discord.</p></div>';
  throw new Error('data.js not loaded — CTF_CARDS undefined');
 }
 
@@ -1132,7 +1132,7 @@ function saveDeckLocal(){
 function loadDeckLocal(){
  profileDeckId=undefined;
  const data=CTFDeckUtils.loadLocalDeck();
- if(!data.main.length&&!data.fusion.length&&!data.side.length){alert('No saved deck found.');return}
+ if(!data.main.length&&!data.fusion.length&&!data.side.length){alert('There’s no deck draft saved on this device.');return}
  recordHistory();
  hydrateCTFConfig?.(document);
  document.getElementById('deck-name').value=data.name||'My CTF Deck';
@@ -1144,7 +1144,7 @@ async function launchPlayWithDeck(){
  const deck=currentDeckObject();
  const check=CTFDeckUtils.validateDeck(deck, ALL_CARDS);
  if(!check.ok){
-  alert('This deck cannot launch into play yet.\n\n' + check.errors.join('\n'));
+  alert('Make these changes before playing this deck.\n\n' + check.errors.join('\n'));
   return;
  }
  const state=await window.CTF_PROFILE?.ready;
@@ -1195,7 +1195,7 @@ function restoreDeviceDeck(){
 markDeckDirty(false);
 (window.CTF_PROFILE?.ready||Promise.resolve()).then(profile=>{
  if(profile?.status==='signedIn'){
-  document.getElementById('deck-profile-status').textContent='Deck Workshop saves to your player profile.';
+  document.getElementById('deck-profile-status').textContent='Choose Save to Profile to use this deck on another device.';
   document.getElementById('deck-vault-save').textContent='Save to Profile';
   document.getElementById('deck-device-save').hidden=true;
   document.getElementById('deck-device-load').textContent='Import Device Deck';
@@ -1205,11 +1205,11 @@ markDeckDirty(false);
    loadDeckVault();
   }else{
    refreshDeckVault();
-   if(id)setImportStatus('That deck is unavailable in this profile.','warn');
+   if(id)setImportStatus('Choose a deck from this profile’s saved decks.','warn');
   }
  }else{
   if(profile?.status==='unavailable'){
-   document.getElementById('deck-profile-status').textContent='Profile storage is temporarily unavailable. Device saves are still available.';
+   document.getElementById('deck-profile-status').textContent='Cloud saves are unavailable right now. You can still save a device draft.';
   }
   try{restoreDeviceDeck()}catch(error){console.warn('Could not load saved deck:',error);}
  }

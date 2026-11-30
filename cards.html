@@ -4,24 +4,24 @@
 <meta http-equiv="refresh" content="0; url=deckbuilder.html#collection">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Card Gallery — Carry The Flame</title>
+<title>Card Database | Carry The Flame</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0d0d0d">
-<meta name="description" content="Browse the Carry The Flame card gallery and discover cards for your next deck.">
+<meta name="description" content="Search the Carry The Flame card database by name, set, or effect. Open a card to see its art, stats, and rules text.">
 <link rel="icon" type="image/png" href="assets/img/ctf-mark.png">
 <link rel="apple-touch-icon" href="assets/img/ctf-mark.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Carry The Flame">
-<meta property="og:title" content="Card Gallery — Carry The Flame">
-<meta property="og:description" content="Browse the Carry The Flame card gallery and discover cards for your next deck.">
+<meta property="og:title" content="Card Database | Carry The Flame">
+<meta property="og:description" content="Search the Carry The Flame card database by name, set, or effect. Open a card to see its art, stats, and rules text.">
 <meta property="og:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Carry The Flame flaming torch logo">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Card Gallery — Carry The Flame">
-<meta name="twitter:description" content="Browse the Carry The Flame card gallery and discover cards for your next deck.">
+<meta name="twitter:title" content="Card Database | Carry The Flame">
+<meta name="twitter:description" content="Search the Carry The Flame card database by name, set, or effect. Open a card to see its art, stats, and rules text.">
 <meta name="twitter:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta name="twitter:image:alt" content="Carry The Flame flaming torch logo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -319,7 +319,7 @@ body.ctf-nav-pad { padding-top: 0; }
     <ul class="nav-links" id="ctf-nav-list">
       <li><a href="index.html">Home</a></li>
       <li><a href="rules.html">Rules</a></li>
-      <li><a href="first-five-forge.html">Learn to Play</a></li>
+      <li><a href="play.html?guided=1">Learn to Play</a></li>
       <li><a href="https://discord.gg/cKj3ayt2Mp">Join Our Discord</a></li>
       <li><a href="glossary.html">Glossary</a></li>
       <li><a href="About_Us.html">About</a></li>
@@ -361,19 +361,19 @@ body.ctf-nav-pad { padding-top: 0; }
   });
 })();
 </script>
-<div class="page-header"><h1>Card Gallery</h1><p id="gallery-subtitle">All live cards from the current Patch 42 database. Search, filter, and click any card for full details.</p></div>
+<div class="page-header"><h1>Card Database</h1><p id="gallery-subtitle">Filter by set, card type, or Rank, or search by name and effect text. Select a card to read it.</p></div>
 
 <div class="container">
 <details id="forge-releases" class="sbar">
 <summary>Forge releases</summary>
-<p>Approved community cards. Deck eligibility follows play testing and certification.</p>
+<p>Browse published cards from the community. Check a card’s eligibility before adding it to a deck.</p>
 <p id="forge-release-status" role="status"></p>
 <div id="forge-release-list"></div>
 <button type="button" id="forge-release-more" hidden>Load more Forge cards</button>
 </details>
 <div class="sbar" id="stats"></div>
 <div class="fb">
-<input type="text" id="q" placeholder="Search by name, kind, or effect text...">
+<input type="text" id="q" placeholder="Search name, set, kind, or effect">
 <select id="ft"><option value="">All Types</option><option value="Catalyst">Catalyst</option><option value="Palm Trick">Palm Trick</option><option value="Concealed Trick">Concealed Trick</option><option value="Counter Trick">Counter Trick</option><option value="Field Trick">Field Trick</option><option value="Fusion">Fusion</option></select>
 <select id="fa"><option value="">All Alignments</option><option value="Dark">Dark</option><option value="Light">Light</option><option value="Fire">Fire</option><option value="Earth">Earth</option><option value="Water">Water</option><option value="Wind">Wind</option><option value="Thunder">Thunder</option><option value="Divine">Divine</option></select>
 <select id="fs" id="fs"></select>
@@ -382,7 +382,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <div class="pag" id="pag-top"></div>
 <div class="cg" id="grid"></div>
 <div class="pag" id="pag-bot"></div>
-<div class="empty" id="empty" style="display:none">No cards match your filters.</div>
+<div class="empty" id="empty" style="display:none">Try a different search or clear a filter.</div>
 </div>
 
 <div class="mo" id="modal"><div class="md">
@@ -406,7 +406,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <footer>
 <div class="footer-brand">CARRY THE FLAME</div>
 <div class="footer-links">
-<a href="rules.html">Rules</a><a href="first-five-forge.html">Learn to Play</a><a href="https://discord.gg/cKj3ayt2Mp">Join Our Discord</a><a href="glossary.html">Glossary</a><a href="submit.html">Submit Cards</a>
+<a href="rules.html">Rules</a><a href="play.html?guided=1">Learn to Play</a><a href="https://discord.gg/cKj3ayt2Mp">Join Our Discord</a><a href="glossary.html">Glossary</a><a href="submit.html">Submit Cards</a>
 </div>
 <p class="footer-copy">© 2026 Perfect Timing Gaming · Makairis Holding Group · Dr. Zoom \&amp; Newz · Buffalo, NY · Consistency > Hype</p>
 </footer>
@@ -417,7 +417,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <script src="assets/js/forge-catalog.js" defer></script>
 <script>
 if(typeof CTF_CARDS==='undefined'){
- document.querySelector('.container').innerHTML='<div style="padding:4rem 2rem;text-align:center"><h2 style="color:#ff6a00;font-family:Bebas Neue,sans-serif;font-size:2rem;margin-bottom:1rem">Card Database Not Loaded</h2><p style="color:#e8e0d0;max-width:560px;margin:0 auto;line-height:1.7">Make sure <code style="color:#ff6a00">assets/js/data.js</code> and <code style="color:#ff6a00">assets/js/card-image-map.js</code> both exist in the repo and that the service worker is not serving an older cached version.</p></div>';
+ document.querySelector('.container').innerHTML='<div style="padding:4rem 2rem;text-align:center"><h2 style="color:#ff6a00;font-family:Bebas Neue,sans-serif;font-size:2rem;margin-bottom:1rem">The card database didn’t load</h2><p style="color:#e8e0d0;max-width:560px;margin:0 auto;line-height:1.7">Reload the page and try again. If the cards still don’t appear, let us know on Discord.</p></div>';
  throw new Error('data.js not loaded');
 }
 const PER_PAGE=60;
@@ -443,7 +443,7 @@ document.getElementById('stats').innerHTML=`
 <div class="s"><span class="sv">${CTF_META.fusions}</span><span class="sl">Fusion</span></div>
 <div class="s"><span class="sv" id="showing">0</span><span class="sl">Showing</span></div>`;
 const gallerySubtitle=document.getElementById('gallery-subtitle');
-if(gallerySubtitle){gallerySubtitle.textContent=`All ${CTF_META.total.toLocaleString()} live cards from ${CTF_META.sets} sets. Search, filter, and click any card for full details.`;}
+if(gallerySubtitle){gallerySubtitle.textContent=`Browse ${CTF_META.total.toLocaleString()} cards across ${CTF_META.sets} sets. Search by name or effect, then select a card to read it.`;}
 
 function applyFilters(){
  const q=document.getElementById('q').value.toLowerCase();

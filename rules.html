@@ -6,13 +6,13 @@
 <title>Rules — Carry The Flame</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0d0d0d">
-<meta name="description" content="Learn the official rules and gameplay systems for Carry The Flame.">
+<meta name="description" content="Follow the seven turn phases and look up battle, deck construction, and win conditions.">
 <link rel="icon" type="image/png" href="assets/img/ctf-mark.png">
 <link rel="apple-touch-icon" href="assets/img/ctf-mark.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Carry The Flame">
 <meta property="og:title" content="Rules — Carry The Flame">
-<meta property="og:description" content="Learn the official rules and gameplay systems for Carry The Flame.">
+<meta property="og:description" content="Follow the seven turn phases and look up battle, deck construction, and win conditions.">
 <meta property="og:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="Carry The Flame flaming torch logo">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Rules — Carry The Flame">
-<meta name="twitter:description" content="Learn the official rules and gameplay systems for Carry The Flame.">
+<meta name="twitter:description" content="Follow the seven turn phases and look up battle, deck construction, and win conditions.">
 <meta name="twitter:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta name="twitter:image:alt" content="Carry The Flame flaming torch logo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -329,7 +329,7 @@ body.ctf-nav-pad { padding-top: 0; }
 </script>
 <div class="page-header">
 <h1>Official Rulebook</h1>
-<p>Start with a guided match, then use this rulebook to look up phases, battle outcomes, and card interactions.</p>
+<p>Search for a rule, check how a battle resolves, or follow the seven turn phases while you play.</p>
 </div>
 
 <div class="rules-layout">
@@ -340,18 +340,18 @@ body.ctf-nav-pad { padding-top: 0; }
 <main class="rules-content">
 
 <div class="ctf-rule-search" role="search" aria-label="Rules Codex">
-  <label for="rule-search">Search the Rules Codex</label>
+  <label for="rule-search">Search the rulebook</label>
   <div class="ctf-rule-search-controls">
     <input id="rule-search" type="search" placeholder="Try Shotgun, Chain, or Counter Pressure">
     <button id="rule-search-clear" type="button">Clear</button>
-    <a href="assets/img/board-diagram.html">Open the Board Map</a>
+    <a href="assets/img/board-diagram.html">Explore the board map</a>
   </div>
   <p id="rule-search-status" role="status"></p>
 </div>
 
 <div class="rule-section" id="start-here">
-<h2>Start Here — Learn CTF Fast</h2>
-<p><a href="play.html?guided=1">Start a guided duel</a> and use the current browser turn guide below as you play.</p>
+<h2>Start with one turn</h2>
+<p><a href="play.html?guided=1">Start a guided duel</a> and follow the phases below as they come up.</p>
 <ol style="margin:0 0 1rem 1.2rem;color:var(--cream)">
   <li><strong>Turn Start.</strong> Confirm whose turn it is and resolve start-of-turn effects.</li>
   <li><strong>Draw Phase.</strong> Draw one card. An empty deck skips this draw.</li>
@@ -362,7 +362,7 @@ body.ctf-nav-pad { padding-top: 0; }
   <li><strong>End Phase.</strong> Use an eligible End Phase action or choose End Turn. Discard to the hand limit when prompted.</li>
 </ol>
 <details>
-  <summary>Guide archive</summary>
+  <summary>Download the player guides and earlier editions</summary>
   <ul>
     <li><a href="ALPHA/docs/CTF-Quick-Start-10-Plus-v1.0.pdf">Quick Start 10+ v1.0</a></li>
     <li><a href="ALPHA/docs/CTF-Player-Manual-13-Plus-v1.0.pdf">Player Manual 13+ v1.0</a></li>
@@ -372,7 +372,7 @@ body.ctf-nav-pad { padding-top: 0; }
   </ul>
 </details>
 <table class="rule-table">
-<thead><tr><th>Thing to learn first</th><th>What it means in plain language</th></tr></thead>
+<thead><tr><th>Term</th><th>What it means in a duel</th></tr></thead>
 <tbody>
 <tr><td>Chi</td><td>Your life total. You start at <span data-ctf="ui.startingChi">10,000</span>. If it hits 0, you lose immediately.</td></tr>
 <tr><td>P and CP</td><td><strong>P = Pressure</strong> when a Catalyst attacks. <strong>CP = Counter Pressure</strong> when a Catalyst defends.</td></tr>
@@ -381,11 +381,11 @@ body.ctf-nav-pad { padding-top: 0; }
 <tr><td>RFG</td><td>Removed From Game for this duel. Extracted cards go here.</td></tr>
 <tr><td>END TURN</td><td>Always legal. Costs nothing. It is the safe End Phase option when you do not want to spend a Catalyst.</td></tr>
 </tbody></table>
-<div class="warn-box"><strong>Beginner warning:</strong> Most confusion comes from mixing up <strong>Kill</strong>, <strong>Capture</strong>, <strong>Destroy</strong>, and <strong>Extract</strong>. A battle can destroy to the Void, capture to the Box, or do no removal at all depending on P vs P or P vs CP.</div>
+<div class="warn-box"><strong>Check where the card goes.</strong> A <strong>Kill</strong> sends a Catalyst to the Void and scores a point. A <strong>Capture</strong> puts the card in your Box. <strong>Extract</strong> is a later End Phase action.</div>
 </div>
 
 <div class="rule-section" id="battle-cheat">
-<h2>Battle Cheat Sheet — Read This Before Your First Duel</h2>
+<h2>Compare Pressure and Counter Pressure</h2>
 <p>When one Catalyst attacks another, use the attacker's <strong>P</strong>. Then look at the defender's position:</p>
 <table class="rule-table">
 <thead><tr><th>Defender position</th><th>What you compare</th><th>Plain-language result</th></tr></thead>
@@ -435,8 +435,8 @@ body.ctf-nav-pad { padding-top: 0; }
 </div>
 
 <div class="rule-section" id="field">
-<h2>The Field — Zone Layout</h2>
-<p>Each player controls a mirrored field. The board is symmetrical — Player 1's zones are a mirror image of Player 2's. All zones are visible to both players.</p>
+<h2>Where cards go on the board</h2>
+<p>Your field is at the bottom and your opponent’s is at the top. Open the board map to inspect each zone.</p>
 <p><img src="assets/img/ctf-board-layout.png" alt="CTF Board Layout" style="max-width:100%;border:1px solid rgba(255,106,0,.15);margin:1rem 0"></p>
 <h3>Zone Reference</h3>
 <table class="rule-table">
@@ -456,8 +456,8 @@ body.ctf-nav-pad { padding-top: 0; }
 <div class="callout"><strong>Back Row:</strong> Deck → 5 Trick Zones (outermost 2 = Libra) → Fusion Deck</div>
 <div class="callout"><strong>Front Row:</strong> The Void → 5 Catalyst Zones → Field Trick / The Box (stacked)</div>
 <div class="callout"><strong>Center:</strong> 1 RFG zone per player between the two sides.</div>
-<p>The board is <strong>mirrored</strong> — P1's Deck is bottom-right, P2's is top-left. Both Catalyst rows face each other across the center.</p>
-<div class="warn-box"><strong>Box vs Void:</strong> The Void is a graveyard (destroyed/discarded). The Box is a trophy case for Captured opponent Catalysts — drives the Extraction win condition. Both always visible. Do NOT mix them up.</div>
+<p>Look for your Deck in the bottom-right corner. The two Catalyst rows face each other.</p>
+<div class="warn-box"><strong>Box and Void.</strong> Look in the Box for captured Catalysts. Look in the Void for destroyed, discarded, and Tributed cards. Both players can see these piles.</div>
 </div>
 
 <div class="rule-section" id="turn">
@@ -490,9 +490,9 @@ body.ctf-nav-pad { padding-top: 0; }
 <h2>The Shotgun Rule <span class="locked">🔒 LOCKED</span></h2>
 <aside class="timing-window" id="timing-lab" aria-labelledby="timing-title">
 <span class="eyebrow">Design principle · Precise trigger windows</span>
-<h3 id="timing-title">Resolve first. Then draw.</h3>
+<h3 id="timing-title">When the opponent draws for Shotgun</h3>
 <p class="timing-quote">After a qualifying Special Spawn resolves, before any on-Spawn effect or the next player action begins.</p>
-<p>That is Shotgun’s window. Finish the placement and its costs, then the opponent draws 1 card immediately. Resolve that draw before continuing any on-Spawn effect, the remainder of the resolving effect, or the next action. Announcing a Spawn does not draw. A failed or negated Spawn does not draw or use the cap.</p>
+<p>Finish placing the Catalyst and paying its costs. The opponent then draws one card before any on-Spawn effect, the rest of the current effect, or the next action. A failed or negated Spawn uses neither a draw nor a slot in the Special Spawn limit.</p>
 <p>A Libra Spawn places its entire group first. The completed group then counts once and produces exactly one Shotgun draw. If the opponent’s Deck is empty, skip that draw; an empty Deck is not a loss.</p>
 <details><summary>Exercise: choose a trigger and write its timing</summary>
 <form id="timing-form">
@@ -515,8 +515,8 @@ body.ctf-nav-pad { padding-top: 0; }
 </div>
 
 <div class="rule-section" id="combat">
-<h2>Combat — Clean Battle System Explanation</h2>
-<p>Every attack follows the same order:</p>
+<h2>Resolve an attack</h2>
+<p>Follow these steps in order.</p>
 <ol style="margin:0 0 1rem 1.2rem;color:var(--cream)">
   <li>Choose your attacking Catalyst. It uses <strong>P</strong>.</li>
   <li>Reveal a face-down defender and resolve its Flip effect and any legal responses. Then check the defender's position and current stats.</li>
@@ -534,25 +534,25 @@ body.ctf-nav-pad { padding-top: 0; }
 <tr><td>Your P &gt; Opponent CP</td><td>Opponent Catalyst → your Box</td><td>NO</td><td>This is a <strong>Capture</strong>, not a Kill.</td></tr>
 <tr><td>Your P &gt; Opponent Great Card CP</td><td>Great Card → Void</td><td>NO</td><td>Great Cards never enter the Box, so this becomes a Kill.</td></tr>
 <tr><td>Your P = Opponent CP</td><td>No destruction. No capture.</td><td>NO</td><td>Tie. Battle ends with no movement.</td></tr>
-<tr><td>Your P &lt; Opponent CP</td><td>No destruction. No capture.</td><td>YES, attacking controller takes the difference</td><td>Attacking into bigger CP punishes the attacker.</td></tr>
+<tr><td>Your P &lt; Opponent CP</td><td>No destruction. No capture.</td><td>YES, attacking controller takes the difference</td><td>The defending Catalyst stays in place. The attacking Catalyst also stays in play.</td></tr>
 <tr><td>Direct attack</td><td>No defending Catalyst</td><td>YES, full attacking P</td><td>Only legal if the opponent has no Catalysts in their Catalyst Zones.</td></tr>
 </tbody></table>
 <div class="warn-box"><strong>Do not confuse these:</strong> <strong>Kill</strong> means a battle destroy that counts toward 7 Kills. <strong>Destroy</strong> by card effect is still removal, but it does <strong>not</strong> count as a Kill. <strong>Capture</strong> sends the defeated defender to the Box. <strong>Extract</strong> happens later in the End Phase from the Box.</div>
 </div>
 
 <div class="rule-section" id="win">
-<h2>Win Conditions — 3 Paths</h2>
+<h2>Three ways to win</h2>
 <p>All three win conditions are active from the start. Check them after a completed resolution, in order from Chi KO to seven Kills to seven Extractions.</p>
 <div class="callout">If both players reach zero Chi in the same resolution or both reach seven Kills in the same battle, the duel is a draw. Only the active player can score an Extraction.</div>
 </div>
 
 <div class="rule-section" id="chi-ko">
-<h2>Win Condition 1: Chi KO</h2>
-<p>Reduce opponent Chi from <strong><span data-ctf="ui.startingChi">10,000</span> to 0</strong>. Chi KO is instant — game ends the moment Chi hits 0. Logic damage from: ATK vs ATK battle (Pressure difference), direct attacks (full Pressure when all Catalyst Zones empty), and card effects as printed.</p>
+<h2>Chi KO</h2>
+<p>Reduce your opponent’s Chi from <strong><span data-ctf="ui.startingChi">10,000</span> to zero</strong>. Battle damage, direct attacks, and printed card effects can lower Chi. Check for a KO when the resolution finishes.</p>
 </div>
 
 <div class="rule-section" id="kills">
-<h2>Win Condition 2: 7 Kills <span class="locked">🔒 LOCKED</span></h2>
+<h2>Seven Kills <span class="locked">🔒 LOCKED</span></h2>
 <p>Destroy 7 opponent Catalysts through <strong>battle only</strong>.</p>
 <table class="rule-table">
 <thead><tr><th>Scenario</th><th>Kill?</th><th>Reason</th></tr></thead>
@@ -568,11 +568,11 @@ body.ctf-nav-pad { padding-top: 0; }
 </div>
 
 <div class="rule-section" id="extractions">
-<h2>Win Condition 3: 7 Extractions</h2>
-<p>The most complex win path. Three stages:</p>
-<p><strong>Stage 1 — Capture:</strong> Your ATK Pressure must strictly exceed opponent's DEF Counter Pressure. Their Catalyst goes to YOUR Box. No Logic damage. Great Cards cannot be Captured.</p>
-<p><strong>Stage 2 — Box Management:</strong> Cards in your Box are resources. Opponent can Rescue their own cards from your Box (costs them 1 Catalyst + their End Phase).</p>
-<p><strong>Stage 3 — Extraction:</strong> During your End Phase, send one eligible Catalyst you own and control to your Void. Move a captured opponent-owned Catalyst from your Box to its owner’s RFG and score one Extraction.</p>
+<h2>Seven Extractions</h2>
+<p>First Capture an opponent’s Catalyst. Then use it for an Extraction on your End Phase.</p>
+<p><strong>Capture.</strong> When your Pressure exceeds a regular defender’s Counter Pressure, move that defender to your Box. This deals no Chi damage. A defeated Great Catalyst goes to its owner’s Void.</p>
+<p><strong>Watch for Rescue.</strong> On their End Phase, your opponent can sacrifice an eligible Catalyst to Rescue a card they own from your Box.</p>
+<p><strong>Extract.</strong> During your End Phase, send one eligible Catalyst you own and control to your Void. Move a captured opponent-owned Catalyst from your Box to its owner’s RFG and score one Extraction.</p>
 </div>
 
 <div class="rule-section" id="box">
@@ -588,7 +588,7 @@ body.ctf-nav-pad { padding-top: 0; }
 </div>
 
 <div class="rule-section" id="end-phase">
-<h2>End Phase — Strategic Choice <span class="locked">🔒 LOCKED</span></h2>
+<h2>Choose your End Phase action <span class="locked">🔒 LOCKED</span></h2>
 <p><strong>END TURN is always valid and costs nothing.</strong> For a paid action, choose a Catalyst you own and control in one of your Catalyst Zones. The Catalyst must be eligible to sacrifice. Great and regular Catalysts can pay if eligible, including a Catalyst Spawned this turn.</p>
 <table class="rule-table">
 <thead><tr><th>Action</th><th>Cost</th><th>Effect</th></tr></thead>
@@ -669,7 +669,7 @@ body.ctf-nav-pad { padding-top: 0; }
 
 <div class="rule-section" id="modes">
 <h2>Game Formats</h2>
-<p>The <a href="assets/img/board-diagram.html">Board Map</a> includes rules previews for Team, Boss Battle, and Free-for-All. Browser duels use the Standard 1v1 format.</p>
+<p>Play Standard 1v1 in the browser. Open the <a href="assets/img/board-diagram.html">Board Map</a> to preview the Team, Boss Battle, and Free-for-All layouts.</p>
 <table class="rule-table">
 <thead><tr><th>Mode</th><th>Players</th><th>Chi</th><th>Key Rules</th></tr></thead>
 <tbody>
@@ -681,7 +681,7 @@ body.ctf-nav-pad { padding-top: 0; }
 </div>
 
 <div class="rule-section" id="locked">
-<h2>The 22 Locked Rules — Complete Reference</h2>
+<h2>Reference for the 22 locked rules</h2>
 <p>No house rule, tournament modification, or card effect overrides these unless a card explicitly creates an exception.</p>
 <table class="rule-table">
 <thead><tr><th>#</th><th>Rule</th><th>Detail</th></tr></thead>

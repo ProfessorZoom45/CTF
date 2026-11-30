@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>The Field — Carry The Flame</title>
+<title>Board Map | Carry The Flame</title>
 <link rel="icon" href="ctf-mark.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow+Condensed:wght@400;600;700&family=DM+Sans:wght@400;500;700&display=swap">
 <style>
@@ -100,7 +100,7 @@ body{background:#1a1a1a;display:flex;align-items:center;justify-content:center;m
 </style>
 </head>
 <body>
-<div class="diagram-brand"><img src="ctf-torch-badge.png" alt="">Carry The Flame</div><a class="diagram-back" href="../../rules.html#field">Return to the field rules</a>
+<div class="diagram-brand"><img src="ctf-torch-badge.png" alt="">Carry The Flame</div><a class="diagram-back" href="../../rules.html#field">Read the field rules</a>
 <div class="diagram-controls">
   <div>
     <label for="board-format">Board format</label>
@@ -113,13 +113,13 @@ body{background:#1a1a1a;display:flex;align-items:center;justify-content:center;m
     </select>
   </div>
   <div id="board-perspective" hidden>
-    <label for="board-seat">View as</label>
+    <label for="board-seat">View from this seat</label>
     <select id="board-seat"></select>
   </div>
 </div>
-<p class="diagram-zone-detail" id="board-zone-detail" role="status">Select a zone to see how it works.</p>
+<p class="diagram-zone-detail" id="board-zone-detail" role="status">Select a zone to see what goes there and how to use it.</p>
 <div class="board" id="standard-board">
-<div class="board-title">Carry The Flame — Official Board Layout</div>
+<div class="board-title">Standard 1v1 Board</div>
 
 <!-- ═══ PLAYER 2 (Opponent) ═══ -->
 <div class="plbl p2">▼ Player 2 (Opponent)</div>
@@ -186,7 +186,7 @@ Perfect Timing Gaming / Makairis Holding Group · Carry The Flame © 2026
 </div>
 <section class="preview-layout" id="preview-board" aria-label="Multiplayer board preview" hidden>
   <p id="preview-format-note"></p>
-  <p class="preview-scroll-note" id="preview-scroll-note" hidden>Scroll sideways to see the whole board.</p>
+  <p class="preview-scroll-note" id="preview-scroll-note" hidden>Scroll sideways to see each player’s field.</p>
   <div class="preview-scroll" id="preview-scroll" role="region" aria-label="Multiplayer board map" tabindex="0">
     <div class="preview-fields" id="preview-fields"></div>
   </div>

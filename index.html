@@ -3,25 +3,25 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Carry The Flame — Build. Battle. Leave Your Mark.</title>
+<title>Carry The Flame | Online Trading Card Game</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#000000">
-<meta name="description" content="Carry The Flame is a free online trading card game where you build decks, battle through three win paths, and help shape the card pool.">
+<meta name="description" content="Play the free Carry The Flame Beta. Learn in a guided duel, build decks, challenge friends, and create your own cards.">
 <link rel="icon" type="image/png" href="assets/img/ctf-mark.png">
 <link rel="apple-touch-icon" href="assets/img/ctf-mark.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Carry The Flame">
 <meta property="og:url" content="https://professorzoom45.github.io/CTF/index.html">
-<meta property="og:title" content="Carry The Flame — Build. Battle. Leave Your Mark.">
-<meta property="og:description" content="Build decks, fight through three live win paths, and submit cards that can join the game.">
+<meta property="og:title" content="Carry The Flame | Online Trading Card Game">
+<meta property="og:description" content="Learn Carry The Flame in a guided duel, build a deck, or play a friend online. The Beta is free to play.">
 <meta property="og:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1774">
 <meta property="og:image:height" content="887">
 <meta property="og:image:alt" content="Carry The Flame flaming torch logo">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Carry The Flame — Build. Battle. Leave Your Mark.">
-<meta name="twitter:description" content="Build decks, fight through three live win paths, and submit cards that can join the game.">
+<meta name="twitter:title" content="Carry The Flame | Online Trading Card Game">
+<meta name="twitter:description" content="Learn Carry The Flame in a guided duel, build a deck, or play a friend online. The Beta is free to play.">
 <meta name="twitter:image" content="https://professorzoom45.github.io/CTF/assets/img/carry-the-flame-horizontal.png">
 <meta name="twitter:image:alt" content="Carry The Flame flaming torch logo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1067,7 +1067,7 @@ body.ctf-nav-pad { padding-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-brand-lockup { animation: none; }
+  .hero-brand-lockup, .hero-sub-title, .hero-sub, .hero-divider, .hero .cta-group { animation: none; }
 }
 </style>
 
@@ -1359,11 +1359,11 @@ body.ctf-nav-pad { padding-top: 0; }
       </svg>
     </div>
   </div>
-  <p class="hero-sub-title">ONLINE TRADING CARD GAME</p>
+  <p class="hero-sub-title">PLAY THE BETA</p>
 
   <p class="hero-sub">
-    A <strong data-ctf="CTF_CONFIG.build.label">Browser-First Beta</strong> where every card is viewable,
-    the deckbuilder is live, and you can learn the game through tutorial, hot-seat, and local test play.
+    Carry The Flame is a turn-based online trading card game.
+    During the Beta, browse every card in the database, build your own deck, and try Guided Play, Hot-Seat, or Solo Sandbox.
   </p>
 
   <div class="hero-divider"></div>
@@ -1371,14 +1371,9 @@ body.ctf-nav-pad { padding-top: 0; }
   <div class="cta-group">
     <a class="btn-fire" href="play.html?guided=1">Start Guided Play</a>
     <a class="btn-ghost" href="#game-hub">Game Hub</a>
-    <a class="btn-ghost" href="https://discord.gg/cKj3ayt2Mp">Join Discord</a>
-      </div>
-  <div class="beta-badges">
-    <span class="beta-badge">All Cards Viewable</span>
-    <span class="beta-badge">Tutorial + Hot-Seat</span>
-        <span class="beta-badge">Accounts Later</span>
+    <a class="btn-ghost" href="https://discord.gg/cKj3ayt2Mp">Join Discord for Q&amp;A</a>
   </div>
-  <p class="beta-note">Locked beta constants now flow from one rules source, so the site copy, deckbuilder, play screen, and rules pages stay aligned instead of drifting.</p>
+  <p class="beta-note">Ask rules questions, get Beta updates, or find someone to duel on Discord.</p>
 
   <div class="scroll-hint">
     <span>Scroll</span>
@@ -1389,29 +1384,23 @@ body.ctf-nav-pad { padding-top: 0; }
 <section class="ctf-game-hub" id="game-hub" aria-labelledby="game-hub-title">
   <h2 id="game-hub-title">Game Hub</h2>
   <div class="ctf-hub-grid">
-    <a href="play.html?guided=1"><strong>Guided Play</strong><span>Learn with a starter deck.</span></a>
+    <a href="play.html?guided=1"><strong>Guided Play</strong><span>Learn all seven turn phases with a starter deck.</span></a>
     <a href="play.html#cpu-controls"><strong>Player vs CPU</strong><span>Choose a deck and challenge the CPU.</span></a>
-    <a href="play.html#local-play"><strong>Local 1v1</strong><span>Share one screen in hot-seat play.</span></a>
-    <a href="play.html#friend-room"><strong>Friend Rooms</strong><span>Create a room or join with a code.</span></a>
+    <a href="play.html#local-play"><strong>Local Play</strong><span>Share a device in Hot-Seat or test both sides in Solo Sandbox.</span></a>
+    <a href="play.html#friend-room"><strong>Friend Rooms</strong><span>Share an invitation link, or join a friend with their room code.</span></a>
     <a href="first-five-forge.html"><strong>Forge Cards</strong><span>Create and review your first five cards.</span></a>
-    <a href="deckbuilder.html"><strong>Deck Workshop</strong><span>Build, validate, and save a deck.</span></a>
-    <a href="deckbuilder.html#collection"><strong>Card Database</strong><span>Browse card art and effects.</span></a>
+    <a href="deckbuilder.html"><strong>Deck Workshop</strong><span>Build a deck and check whether it’s ready for a duel.</span></a>
+    <a href="deckbuilder.html#collection"><strong>Card Database</strong><span>Search cards by name, set, or effect.</span></a>
     <a href="rules.html"><strong>Rules and Board</strong><span>Search rules and inspect board zones.</span></a>
-    <a href="play.html?settings=1"><strong>Settings</strong><span>Adjust the board and text display.</span></a>
+    <a href="play.html?settings=1"><strong>Settings</strong><span>Change text size, contrast, card art, and motion.</span></a>
   </div>
 </section>
 
 <!-- ══════════════════════════════ CLAIM ══════════════════════════════ -->
 <section class="claim-strip">
   <div class="fire-rule"></div>
-  <div class="badge reveal">Join Our W0RLD!</div>
-  <h2 class="big-claim reveal">
-    Other games give you the cards.<br>
-    <em>CTF gives you the pen.</em>
-  </h2>
-  <p class="sub-claim reveal">
-    <strong>FORGE</strong> your own five-card set. Approved creations can join the public card database when released.
-  </p>
+  <h2 class="big-claim reveal">Try a starter deck</h2>
+  <p class="sub-claim reveal">Pick a ready-to-play deck in the lobby. Once you know which cards you like, build your own in the Deck Workshop.</p>
 </section>
 
 <!-- ══════════════════════════════ IGNITE / GAME PITCH ══════════════════════════════ -->
@@ -1422,29 +1411,28 @@ body.ctf-nav-pad { padding-top: 0; }
       <img class="ignite-mark" src="assets/img/ctf-logo-v2.png" alt="CTF torch emblem">
     </div>
     <div class="ignite-content">
-      <p class="ignite-kicker">Why carry the flame?</p>
-      <h2 class="ignite-title">One game. <em>Three ways</em> to make your move.</h2>
-      <p class="ignite-intro">Carry The Flame is a free, browser-first trading card game built for players who want more than a finished product—they want a game they can master, shape, and share.</p>
+      <h2 class="ignite-title">Start at your own pace</h2>
+      <p class="ignite-intro">Try a practice match first, then choose how you want to play or what you want to build.</p>
       <ul class="ignite-list">
         <li>
           <span class="ignite-list__number">01</span>
-          <div><strong>Win your way</strong><span>Burn through Chi, take seven battlefield Kills, or complete seven Extractions. Every match gives you multiple live paths to victory.</span></div>
+          <div><strong>Learn a turn</strong><span>Guided Play explains when to draw, spawn cards, attack, and finish your turn.</span></div>
         </li>
         <li>
           <span class="ignite-list__number">02</span>
-          <div><strong>Build a deck with a point of view</strong><span>Mix Catalysts, Tricks, Fields, and Fusions from an expanding library, then find the line your opponent never sees coming.</span></div>
+          <div><strong>Test a deck</strong><span>Try it against the CPU, or use Solo Sandbox to play both sides and check an interaction.</span></div>
         </li>
         <li>
           <span class="ignite-list__number">03</span>
-          <div><strong>Leave your mark on the card pool</strong><span>Submit a five-card set for approval and put your ideas into the community’s shared game.</span></div>
+          <div><strong>Duel a friend</strong><span>Use Hot-Seat to share one device, or send a Friend Room link to play online.</span></div>
         </li>
         <li>
           <span class="ignite-list__number">04</span>
-          <div><strong>Start free. Stay for the rivalry.</strong><span>No packs, no pay-to-win wall, and no account needed during beta—just cards, strategy, and people to outplay.</span></div>
+          <div><strong>Keep your decks</strong><span>Sign in to your player profile to use your saved decks and settings on another device.</span></div>
         </li>
       </ul>
       <div class="ignite-actions">
-        <a class="btn-fire" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Join the Alpha</a>
+        <a class="btn-fire" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Find players on Discord</a>
         <a class="btn-ghost" href="rules.html">Learn the Rules</a>
       </div>
     </div>
@@ -1454,7 +1442,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <!-- ══════════════════════════════ STATS ══════════════════════════════ -->
 <div class="stats-bar">
   <div class="stats-inner">
-    <div class="reveal"><div class="stat-num">1,600+</div><div class="stat-lbl">Unique Cards</div></div>
+    <div class="reveal"><div class="stat-num">1,500+</div><div class="stat-lbl">Cards to Browse</div></div>
     <div class="reveal"><div class="stat-num">41</div><div class="stat-lbl">Card Sets</div></div>
     <div class="reveal"><div class="stat-num">3</div><div class="stat-lbl">Ways to Win</div></div>
     <div class="reveal"><div class="stat-num">$0</div><div class="stat-lbl">Cost to Play</div></div>
@@ -1464,29 +1452,28 @@ body.ctf-nav-pad { padding-top: 0; }
 <!-- ══════════════════════════════ WIN PATHS ══════════════════════════════ -->
 <section class="paths-section">
   <div class="fire-rule"></div>
-  <p class="section-label reveal">Victory Conditions</p>
-  <h2 class="section-title reveal">3 Ways to Win. All Active. Every Turn.</h2>
+  <h2 class="section-title reveal">Three ways to win a duel</h2>
   <div class="paths-grid reveal">
     <div class="path-card">
       <span class="path-roman">I</span>
       <span class="path-icon">💥</span>
       <div class="path-name">Chi KO</div>
       <div class="path-sub">Reduce Chi from <span data-ctf="ui.startingChi">10,000</span> to 0</div>
-      <p class="path-desc">Hit hard, hit fast, drain your opponent's Chi to zero through battle damage and direct attacks. The moment they hit 0 — game over. Instant. No waiting.</p>
+      <p class="path-desc">Deal Chi damage through battles, direct attacks, or card effects.</p>
     </div>
     <div class="path-card">
       <span class="path-roman">II</span>
       <span class="path-icon">⚔️</span>
       <div class="path-name">7 Kills</div>
       <div class="path-sub">Destroy 7 opponent Catalysts in battle</div>
-      <p class="path-desc">Grind through your opponent's fighters. Destroy 7 of their Catalysts through pure battle and you win. The battlefield is yours to command.</p>
+      <p class="path-desc">Each qualifying battle destruction adds one Kill to your score.</p>
     </div>
     <div class="path-card">
       <span class="path-roman">III</span>
       <span class="path-icon">📦</span>
       <div class="path-name">7 Extractions</div>
-      <div class="path-sub">Capture then extract 7 enemy Catalysts</div>
-      <p class="path-desc">Capture enemy fighters into your Box by overpowering their defense, then permanently remove them at End Phase. The slowest path — and the most satisfying to land.</p>
+      <div class="path-sub">Extract 7 captured Catalysts</div>
+      <p class="path-desc">Capture opposing Catalysts in your Box. During your End Phase, spend an eligible Catalyst you own and control to Extract one.</p>
     </div>
   </div>
 </section>
@@ -1494,45 +1481,39 @@ body.ctf-nav-pad { padding-top: 0; }
 <!-- ══════════════════════════════ CREATE ══════════════════════════════ -->
 <section class="create-section">
   <div class="amber-rule"></div>
-  <p class="create-eyebrow reveal">The Feature That Changes Everything</p>
-  <h2 class="create-headline reveal"><em>You</em> Make<br>The Cards.</h2>
+  <h2 class="create-headline reveal">Create your first<br><em>five cards</em></h2>
   <p class="create-body reveal">
-    Submit your own 5-card set through the in-game system.
-    Build Catalysts, Palm Tricks, Concealed Tricks, Field Tricks, and Fusions
-    using the stat pool — then watch your creations go live in the
-    official card database for everyone to build with.
+    Follow the Forge lessons to design a five-card set, then try it in a private practice duel.
+    Submit your set for review. Approved cards can be released in the public card database.
   </p>
   <div class="cta-group reveal">
-    <a class="btn-fire" href="first-five-forge.html">Forge Your First Five</a>
-    <a class="btn-ghost" href="submit.html">Official Submission</a>
+    <a class="btn-fire" href="first-five-forge.html">Open the Forge</a>
+    <a class="btn-ghost" href="submit.html">Submit Cards for Review</a>
   </div>
 </section>
 
 <!-- ══════════════════════════════ GAME TESTER SIGNUP ══════════════════════════════ -->
 <section class="start-section">
   <div class="fire-rule"></div>
-  <p class="section-label reveal">Join The Alpha Forge</p>
-  <h2 class="section-title reveal">Play Carry The Flame In Your Browser</h2>
+  <h2 class="section-title reveal">Help test the Beta</h2>
   <div class="tester-wrap">
     <div class="tester-card reveal">
-      <h4>Help Shape Carry The Flame</h4>
-      <p>Open the game, learn with the guided tutorial, and practice against the CPU. Build and save decks or create your first five cards in the Forge.</p>
+      <h4>Tell us what happens in your matches</h4>
+      <p>Play a duel or build a deck. If something is confusing or breaks, tell us which mode you used and what happened just before it.</p>
       <ul class="tester-bullets">
-        <li>Join the Perfect Timing Gaming Discord</li>
-        <li>Play locally or against the CPU in your browser</li>
-        <li>Send feedback through the tester form</li>
-        <li>Help shape later account systems and friend matches</li>
+        <li>Ask a rules question or report an issue on Discord.</li>
+        <li>Use the form to email the team if you’d like to help test future updates.</li>
       </ul>
       <div class="discord-cta">
         <a class="btn-ghost" href="play.html">Play Now</a>
-        <a class="btn-fire" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Join Perfect Timing Gaming Discord</a>
+        <a class="btn-fire" href="https://discord.gg/cKj3ayt2Mp" target="_blank" rel="noopener">Talk to Us on Discord</a>
       </div>
-      <p class="discord-note">Local matches need no account. Join the community to share feedback.</p>
-      <p class="tester-mail">Direct contact: <a href="mailto:changethewrld@outlook.com?subject=GAME%20TESTER">changethewrld@outlook.com</a></p>
+      <p class="discord-note">A screenshot or card name can help us reproduce a problem.</p>
+      <p class="tester-mail">Email the team at <a href="mailto:changethewrld@outlook.com?subject=GAME%20TESTER">changethewrld@outlook.com</a></p>
     </div>
 
     <form class="tester-form reveal" id="gameTesterForm">
-      <h4>Tester Sign-Up</h4>
+      <h4>Volunteer to test</h4>
       <div class="tester-grid">
         <div class="field-group">
           <label for="testerGamertag">Gamertag</label>
@@ -1554,9 +1535,9 @@ body.ctf-nav-pad { padding-top: 0; }
           </select>
         </div>
         <div class="field-group">
-          <label for="testerExcitement">Level of Excitement</label>
+          <label for="testerExcitement">Interest in Testing</label>
           <select id="testerExcitement" name="excitement" required>
-            <option value="" selected disabled>Choose your hype</option>
+            <option value="" selected disabled>Choose your level of interest</option>
             <option>Curious</option>
             <option>Interested</option>
             <option>Very Excited</option>
@@ -1564,13 +1545,13 @@ body.ctf-nav-pad { padding-top: 0; }
           </select>
         </div>
         <div class="field-group field-span-2">
-          <label for="testerNotes">Anything Else?</label>
-          <textarea id="testerNotes" name="notes" placeholder="Tell us what games you play, what kind of testing you enjoy, or why you want to join."></textarea>
+          <label for="testerNotes">Anything else you’d like to test?</label>
+          <textarea id="testerNotes" name="notes" placeholder="Tell us which modes or card interactions you’d like to help test."></textarea>
         </div>
       </div>
       <div class="tester-actions">
-        <button class="btn-fire" type="submit">Email Tester Sign-Up</button>
-        <p class="tester-note">Subject line: <strong>GAME TESTER</strong></p>
+        <button class="btn-fire" type="submit">Open Tester Email</button>
+        <p class="tester-note">This opens a draft in your email app. Send it there to finish signing up.</p>
       </div>
     </form>
   </div>
@@ -1579,17 +1560,13 @@ body.ctf-nav-pad { padding-top: 0; }
 <!-- ══════════════════════════════ FREE ══════════════════════════════ -->
 <section class="free-section">
   <div class="amber-rule"></div>
-  <div class="free-pill reveal">No Cost. No Gatekeeping.</div>
-  <h2 class="free-title reveal">Every card.<br>Every set.<br><em>Free for everyone.</em></h2>
+  <h2 class="free-title reveal">Play the Beta<br><em>for free</em></h2>
   <ul class="perk-list reveal">
-    <li>No packs to buy</li>
-    <li>No pay-to-win</li>
-    <li>No account needed in beta</li>
-    
-    <li>All cards viewable</li>
-    <li>Local tutorial + hot-seat play</li>
+    <li>Browse cards and build decks for free.</li>
+    <li>Play as a guest in your browser.</li>
+    <li>Sign in to sync decks and settings.</li>
   </ul>
-  <a class="btn-fire reveal" href="play.html?guided=1">Start Playing — It's Free</a>
+  <a class="btn-fire reveal" href="play.html?guided=1">Start Guided Play</a>
 </section>
 
 <!-- ══════════════════════════════ FINAL CTA ══════════════════════════════ -->
@@ -1660,9 +1637,9 @@ body.ctf-nav-pad { padding-top: 0; }
       'Gamertag: '            + (d.gamertag   || ''),
       'Email: '               + (d.email      || ''),
       'Card-Game Experience: '+ (d.experience || ''),
-      'Level of Excitement: ' + (d.excitement || '')
+      'Interest in Testing: ' + (d.excitement || '')
     ];
-    if (d.notes) lines.push('', 'Anything Else?', d.notes);
+    if (d.notes) lines.push('', 'Anything else you’d like to test?', d.notes);
     return 'mailto:changethewrld@outlook.com'
       + '?subject=' + encodeURIComponent('GAME TESTER')
       + '&body='    + encodeURIComponent(lines.join('\r\n'));
@@ -1683,16 +1660,16 @@ body.ctf-nav-pad { padding-top: 0; }
     var mailto = buildMailto(d);
     testerWrap.innerHTML =
       '<div class="tester-card reveal vis" role="status" aria-live="polite">' +
-      '<h4>Thanks for signing up.</h4>' +
-      '<p class="tester-note">Your <strong>GAME TESTER</strong> sign-up was received and your email app should have opened with everything pre-filled. Just hit Send!</p>' +
+      '<h4>Your tester email is ready</h4>' +
+      '<p class="tester-note">Check the draft in your email app and choose Send to complete your sign-up.</p>' +
       '<ul class="tester-bullets">' +
       '<li><strong>Gamertag:</strong> ' + escapeHtml(d.gamertag)   + '</li>' +
       '<li><strong>Email:</strong> ' + escapeHtml(d.email)      + '</li>' +
       '<li><strong>Card-Game Experience:</strong> ' + escapeHtml(d.experience) + '</li>' +
-      '<li><strong>Level of Excitement:</strong> ' + escapeHtml(d.excitement) + '</li>' +
+      '<li><strong>Interest in Testing:</strong> ' + escapeHtml(d.excitement) + '</li>' +
       '</ul>' +
-      (d.notes ? '<p class="tester-note"><strong>Anything Else?</strong><br>' + escapeHtml(d.notes) + '</p>' : '') +
-      '<p class="tester-mail">Email didn\'t open? <a href="' + mailto + '">Click here to open it manually</a></p>' +
+      (d.notes ? '<p class="tester-note"><strong>Anything else you’d like to test?</strong><br>' + escapeHtml(d.notes) + '</p>' : '') +
+      '<p class="tester-mail">Email didn\'t open? <a href="' + mailto + '">Open the tester email</a></p>' +
       '</div>';
   }
 

@@ -150,7 +150,7 @@ function buildLobbyDecks(){
       id: 'custom-saved',
       source: 'custom',
       name: custom.name || 'Saved Custom Deck',
-      desc: 'Saved custom deck from The Forge',
+      desc: 'Saved on this device in Deck Workshop',
       fixedOpeningHand: [],
       deck: custom
     });
@@ -2320,7 +2320,7 @@ function getHelperCopy() {
     if (attackMode && attackerZone >= 0) return 'Attacker chosen. Pick an opponent Catalyst to battle it, or cancel attack mode.';
     return 'Battle Phase is optional. Use Declare Attack or Direct Attack if the opponent field is empty.';
   }
-  if (GS.phaseName === 'end') { const eligible = getEligibleCatalysts(GS, myPlayer); return eligible.length ? 'Big End Phase choice: Extraction moves a Box card to RFG, Rescue returns your card from the opponent Box to your Deck, Destroy Trick removes any Trick or Field Trick, or END TURN preserves your board.' : 'No eligible End Phase sacrifice remains. END TURN is still legal and will move the game to hand-size cleanup and turn switch.'; }
+  if (GS.phaseName === 'end') { const eligible = getEligibleCatalysts(GS, myPlayer); return eligible.length ? 'Use the End Phase window to Extract from your Box, Rescue from the opponent’s Box, destroy a Trick, or end the turn.' : 'Choose End My Turn. If you have more than seven cards, you’ll be asked to discard before the next turn.'; }
   return 'Use Continue to move through automatic phases. Watch the status banner and duel log for the next legal step.';
 }
 
@@ -3411,7 +3411,7 @@ document.addEventListener('ctf-profile-settings',event => {
 });
 window.CTF_PROFILE?.ready.then(profile => {
   if (profile.status === 'signedIn') {
-    profileSettingsStatus.textContent = 'Settings sync to your player profile.';
+    profileSettingsStatus.textContent = 'Changes save automatically to your player profile.';
     $('settings-account-link').hidden = true;
     loadSettings();
     renderDeckSelect(false,lobbyParams.get('profileDeck'));
@@ -3419,7 +3419,7 @@ window.CTF_PROFILE?.ready.then(profile => {
       showToast('That deck is unavailable in this profile.');
     }
   } else if (profile.status === 'unavailable') {
-    profileSettingsStatus.textContent = 'Profile sync is unavailable. Settings use this device.';
+    profileSettingsStatus.textContent = 'Cloud sync is unavailable. Changes will save on this device.';
   }
 });
 const invitedRoom=lobbyParams.get('room');
