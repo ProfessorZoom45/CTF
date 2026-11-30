@@ -63,6 +63,7 @@ export function viewForSeat(state, seat, revision, events, rules) {
     skippedBattle:!!state._p1BattleSkipPending,
     result:state.gameOver ? { winner:state.winner, reason:state.winReason || 'Duel ended' } : null,
     events:events.map(({ revision, seat, action, phase }) => ({ revision, seat, action, phase })),
+    duelCues: (state.duelCues ?? []).map(({sequence, type, seat, zone, amount}) => ({sequence, type, seat, zone, amount})),
     players:state.players.map((player, index) => ({
       chi:player.chi,
       kills:player.kills,

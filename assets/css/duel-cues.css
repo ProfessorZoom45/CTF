@@ -1,0 +1,61 @@
+.duel-cue-dock {
+  position: fixed;
+  z-index: 8;
+  top: calc(var(--duel-nav-height, 0px) + .35rem);
+  inset-inline: 0;
+  pointer-events: none;
+}
+
+.duel-cue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .3rem;
+  padding-inline: .4rem;
+}
+
+.duel-cue-chip {
+  border: 1px solid var(--cue-accent);
+  border-radius: .45rem;
+  background: #181412;
+  color: #fff7e8;
+  box-shadow: 0 0 .7rem #0009;
+  padding: .3rem .55rem;
+  font: 700 clamp(.68rem, 2vw, .86rem)/1.25 system-ui, sans-serif;
+  animation: duel-cue-enter 180ms ease-out both;
+}
+
+[data-duel-cue="damage"] { --cue-accent: #ff8275; }
+[data-duel-cue="spawn"] { --cue-accent: #a5e99d; }
+[data-duel-cue="destroy"] { --cue-accent: #ff9b57; }
+[data-duel-cue="kill"] { --cue-accent: #ffd374; }
+[data-duel-cue="extraction"] { --cue-accent: #e2b1ff; }
+[data-duel-cue="capture"] { --cue-accent: #9cdbff; }
+
+[data-duel-cue].duel-cue-highlight {
+  box-shadow: 0 0 0 2px var(--cue-accent), 0 0 .65rem var(--cue-accent);
+  animation: duel-cue-highlight 580ms ease-out both;
+}
+
+.duel-cue-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes duel-cue-enter {
+  from { opacity: 0; transform: translateY(-.35rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes duel-cue-highlight {
+  from { box-shadow: 0 0 0 3px var(--cue-accent), 0 0 1rem var(--cue-accent); }
+  to { box-shadow: 0 0 0 2px var(--cue-accent), 0 0 .65rem var(--cue-accent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duel-cue-chip, [data-duel-cue].duel-cue-highlight { animation: none; }
+}

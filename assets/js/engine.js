@@ -294,6 +294,30 @@ function addLog(state, msg) {
   state.log.push({ turn: state.turn, phase: PHASE_NAMES[state.phase], msg, time: Date.now() });
 }
 
+// Public presentation events contain only a seat, an optional zone or amount,
+// and a sequence. Card identities stay in the rules state and normal log.
+function recordDuelCue(state, type, seat, details = {}) {
+  const cues = state.duelCues ??= [];
+  const sequence = (cues[cues.length - 1]?.sequence ?? 0) + 1;
+  cues.push({sequence, type, seat, ...details});
+  if (cues.length > 32) cues.shift();
+}
+
+function applyChiDamage(state, player, damage) {
+  const previous = player.chi;
+  player.chi = Math.max(0, previous - damage);
+  if (player.chi < previous) {
+    recordDuelCue(state, 'damage', state.players.indexOf(player), {amount:previous - player.chi});
+  }
+}
+
+function sendDestroyedCatalystToVoid(state, seat, zone) {
+  const player = state.players[seat];
+  player.void.push(player.catalysts[zone].cardId);
+  player.catalysts[zone] = null;
+  recordDuelCue(state, 'destroy', seat, {zone});
+}
+
 function isFieldTrickActive(slot) {
   return !!(slot && !slot.faceDown);
 }
@@ -329,7 +353,7 @@ function summonNamedToken(state, playerIdx, tokenId, count, sourceLabel, extraPr
     }, extraProps || {});
     p.summonedThisTurn.add(zoneIdx);
     addLog(state, `P${playerIdx+1} Special Spawned ${getCard(tokenId)?.name || 'a token'} to C${zoneIdx+1}${sourceLabel ? ' via ' + sourceLabel : ''}.`);
-    registerSpecialSummon(state, playerIdx, sourceLabel || 'Token Effect');
+    registerSpecialSummon(state, playerIdx, sourceLabel || 'Token Effect', zoneIdx);
     spawned += 1;
   }
   return { ok: spawned > 0, summoned: spawned };
@@ -677,7 +701,7 @@ function destroyCardsOnOpponentField(state, playerIdx, maxCount, reasonLabel) {
     if (t.kind === 'catalyst') {
       const slot = state.players[oppIdx].catalysts[t.zone];
       if (!slot) continue;
-      runOnSelfDestroyed(state, oppIdx, slot.cardId, { reason: reasonLabel || 'an effect' });
+      runOnSelfDestroyed(state, oppIdx, slot.cardId, { zone:t.zone, reason: reasonLabel || 'an effect' });
       state.players[oppIdx].catalysts[t.zone] = null;
       state.players[oppIdx].void.push(slot.cardId);
       destroyed++;
@@ -2159,7 +2183,7 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
         }
       }
       const burn = destroyed * 200;
-      opp.chi = Math.max(0, opp.chi - burn);
+      applyChiDamage(state, opp, burn);
       p.kills += destroyed;
       addLog(state, `Effect Script: Monarch Antares destroyed ${destroyed} Catalyst(s) and dealt ${burn} Chi damage. +${destroyed} Kill(s).`);
     } else if (eff.action === 'custom_isshiki') {
@@ -2170,7 +2194,7 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
           opp.catalysts[i].cpMod = -(Number(getCard(opp.catalysts[i].cardId)?.cp || 0) - 1);
         }
       }
-      opp.chi = Math.max(0, opp.chi - 600);
+      applyChiDamage(state, opp, 600);
       addLog(state, `Effect Script: Isshiki reduced all opponent Catalysts to 1/1 and dealt 600 Chi damage.`);
     } else if (eff.action === 'custom_sungJinwoo') {
       let spawned = 0;
@@ -2183,6 +2207,7 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
           extraAttackThisTurn: 0, cannotAttackThisTurn: false,
           isToken: true, tokenName: 'Shadow Token', tokenPR: 800, tokenCP: 800
         };
+        recordDuelCue(state, 'spawn', playerIdx, {zone:emptyZone});
         spawned++;
       }
       if (spawned) addLog(state, `Effect Script: Sung Jinwoo created ${spawned} Shadow Token(s) (800/800).`);
@@ -2199,7 +2224,7 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
           const ssCard = getCard(ssId);
           p.catalysts[emptyZone] = { cardId: ssId, position: 'atk', faceDown: false, attackedThisTurn: false, atkMod: 0, cpMod: 0, extraAttackThisTurn: 0, cannotAttackThisTurn: true };
           p.summonedThisTurn.add(emptyZone);
-          registerSpecialSummon(state, playerIdx, 'Destin The Great Warlord');
+          registerSpecialSummon(state, playerIdx, 'Destin The Great Warlord', emptyZone);
           addLog(state, `Effect Script: Destin Special Spawned ${ssCard?.name || 'a Warrior'} from hand (cannot attack this turn).`);
         }
       }
@@ -2238,7 +2263,7 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
         let nId;
         if (nejiHand>=0) { [nId]=p.hand.splice(nejiHand,1); }
         else if (nejiVoid>=0) { [nId]=p.void.splice(nejiVoid,1); }
-        if (nId) { p.catalysts[ez]={cardId:nId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false}; registerSpecialSummon(state,playerIdx,'Hinata'); addLog(state,`Effect Script: Hinata Special Spawned ${getCard(nId)?.name||'Neji'}.`); }
+        if (nId) { p.catalysts[ez]={cardId:nId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false}; registerSpecialSummon(state,playerIdx,'Hinata',ez); addLog(state,`Effect Script: Hinata Special Spawned ${getCard(nId)?.name||'Neji'}.`); }
       }
     } else if (eff.action === 'custom_nidaimeBlock') {
       p._nidaimeBlockTurns=2; state._nidaimeOwner=playerIdx;
@@ -2250,7 +2275,7 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
         if (ez >= 0) {
           const [bId]=p.hand.splice(bi,1);
           p.catalysts[ez]={cardId:bId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-          registerSpecialSummon(state,playerIdx,'Quent Yaiden');
+          registerSpecialSummon(state,playerIdx,'Quent Yaiden',ez);
           addLog(state,`Effect Script: Quent Yaiden Special Spawned ${getCard(bId)?.name||'Blue Wolf Mode'} from hand.`);
         }
       }
@@ -2752,7 +2777,7 @@ function executeTriggeredAction(state, playerIdx, zoneIdx, eff) {
     addLog(state, `Effect Script: ${cardName} ${eff.log || 'drew then must discard'}.`);
   } else if (eff.action === 'burnOpponent') {
     const opp = state.players[1 - playerIdx];
-    opp.chi = Math.max(0, opp.chi - (eff.damage || 0));
+    applyChiDamage(state, opp, (eff.damage || 0));
     addLog(state, `Effect Script: ${cardName} ${eff.log || 'burned opponent'}.`);
   } else if (eff.action === 'oppDiscardRandom') {
     const opp = state.players[1 - playerIdx];
@@ -2871,7 +2896,7 @@ function runRegisteredBattlePhaseStart(state, playerIdx) {
         addLog(state, `Effect Script: ${card?.name || 'Serpent'} flipped 5 coins and got ${heads} head(s).`);
         if (heads >= 4) {
           const opp = state.players[1 - playerIdx];
-          opp.chi = Math.max(0, opp.chi - 3000);
+          applyChiDamage(state, opp, 3000);
           addLog(state, `Effect Script: ${card?.name || 'Serpent'} inflicted 3000 direct Chi damage.`);
           checkWinConditions(state);
         }
@@ -3006,7 +3031,7 @@ function runStarterIgnitionUpkeep(state, playerIdx) {
       runOnSelfDestroyed(state, playerIdx, slot.cardId, { reason:'Zappa curse' });
       p.void.push(slot.cardId);
       p.catalysts[z] = null;
-      p.chi = Math.max(0, p.chi - burnAmt);
+      applyChiDamage(state, p, burnAmt);
       addLog(state, `Effect Script: Zappa's curse destroyed ${c?.name || 'a Catalyst'} and dealt ${burnAmt} Chi damage.`);
       continue;
     }
@@ -3018,7 +3043,7 @@ function runStarterIgnitionUpkeep(state, playerIdx) {
     if (p.greatTalentPrizeTicks >= 3) {
       const opp = state.players[1 - playerIdx];
       const loss = Math.floor(Number(opp.chi || 0) / 4);
-      opp.chi = Math.max(0, Number(opp.chi || 0) - loss);
+      applyChiDamage(state, opp, loss);
       p.greatTalentPrizeTicks = 0;
       addLog(state, `Effect Script: The Great Talent Prize reduced the opponent's Chi by ${loss}.`);
     }
@@ -3050,6 +3075,7 @@ function processDelayedRevives(state, playerIdx) {
     if (voidIdx >= 0 && zoneIdx >= 0) {
       p.void.splice(voidIdx, 1);
       p.catalysts[zoneIdx] = { cardId: entry.cardId, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:Number(entry.prBoost || 0), cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
+      recordDuelCue(state, 'spawn', playerIdx, {zone:zoneIdx});
       addLog(state, `Effect Script: ${getCard(entry.cardId)?.name || 'A Catalyst'} revived on the next Ignition Phase${entry.prBoost ? ` with +${entry.prBoost} Pressure` : ''}.`);
     } else remain.push(entry);
   }
@@ -3058,8 +3084,13 @@ function processDelayedRevives(state, playerIdx) {
 
 function runOnSelfDestroyed(state, ownerPlayer, cardId, ctx) {
   const card = getCard(cardId);
-  if (!card) return;
   const owner = state.players[ownerPlayer];
+  if (ctx?.movedTo !== 'rfg' && !/tribute|sacrifice/i.test(ctx?.reason ?? '')) {
+    const matches = owner.catalysts.flatMap((slot, zone) => slot?.cardId === cardId ? [zone] : []);
+    const zone = ctx?.zone ?? (matches.length === 1 ? matches[0] : undefined);
+    recordDuelCue(state, 'destroy', ownerPlayer, {zone});
+  }
+  if (!card) return;
 
   if (owner.claimYourBounty && cardNameHas(card, 'vash')) {
     for (let i = 0; i < owner.claimYourBounty * 2; i++) drawCard(state, ownerPlayer);
@@ -3153,6 +3184,7 @@ function runOnSelfDestroyed(state, ownerPlayer, cardId, ctx) {
         if (voidIdx >= 0 && zoneIdx >= 0 && mc && mc.cardType === 'Catalyst') {
           owner.void.splice(voidIdx, 1);
           owner.catalysts[zoneIdx] = { cardId: mid, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
+          recordDuelCue(state, 'spawn', ownerPlayer, {zone:zoneIdx});
           spawned += 1;
         }
       }
@@ -3246,7 +3278,7 @@ function runOnSummonScripts(state, playerIdx, zoneIdx, summonType) {
       break;
     }
     if (sent >= 2) {
-      state.players[1 - playerIdx].chi = Math.max(0, state.players[1 - playerIdx].chi - 1500);
+      applyChiDamage(state, state.players[1 - playerIdx], 1500);
       addLog(state, 'Effect Script: Yuffie - Trance sent 2 Conformer and dealt 1500 Chi damage.');
     }
   } else if (name === 'red xiii - trance') {
@@ -3345,7 +3377,7 @@ function runInferredGenericAction(state, playerIdx, card, manual, sourceLabel) {
       handled += 1;
     } else if (eff.action === 'burnChi') {
       const opp = state.players[1 - playerIdx];
-      opp.chi = Math.max(0, opp.chi - Number(eff.amount || 0));
+      applyChiDamage(state, opp, Number(eff.amount || 0));
       addLog(state, `Effect Script: ${sourceLabel || card.name} dealt ${Number(eff.amount || 0)} Chi damage.`);
       handled += 1;
     } else if (eff.action === 'drawThenDiscard') {
@@ -3942,10 +3974,10 @@ function runPalmScript(state, playerIdx, card, manual) {
     const mode = manual && manual.mode ? String(manual.mode) : '1';
     if (mode === '2') {
       if (p.chi < 1000) { addLog(state, 'Effect Script: The Nebraska Family Mode 2 needs 1000 Chi.'); }
-      else { p.chi -= 1000; state.players[1-playerIdx].chi = Math.max(0, state.players[1-playerIdx].chi - 2000); addLog(state, 'Effect Script: The Nebraska Family dealt 2000 direct Chi damage (Mode 2).'); }
+      else { p.chi -= 1000; applyChiDamage(state, state.players[1-playerIdx], 2000); addLog(state, 'Effect Script: The Nebraska Family dealt 2000 direct Chi damage (Mode 2).'); }
     } else {
       if (p.chi < 500) { addLog(state, 'Effect Script: The Nebraska Family Mode 1 needs 500 Chi.'); }
-      else { p.chi -= 500; state.players[1-playerIdx].chi = Math.max(0, state.players[1-playerIdx].chi - 1000); addLog(state, 'Effect Script: The Nebraska Family dealt 1000 direct Chi damage (Mode 1).'); }
+      else { p.chi -= 500; applyChiDamage(state, state.players[1-playerIdx], 1000); addLog(state, 'Effect Script: The Nebraska Family dealt 1000 direct Chi damage (Mode 1).'); }
     }
   } else if (name === 'dead-man walking') {
     const ghgIdx = p.void.findIndex(id => { const c = getCard(id); return c && (cardNameHas(c,'gung-ho gun') || cardNameHas(c,'legato')); });
@@ -4043,7 +4075,7 @@ function runCombatPostHooks(state, attackerPlayer, attackerZone, defenderPlayer,
   if (!result) return;
   if (atkCard && /cybot/i.test(atkCard.name || '') && result.type === 'kill' && defCard) {
     const burn = Number(defCard.level || 0);
-    state.players[defenderPlayer].chi = Math.max(0, state.players[defenderPlayer].chi - burn);
+    applyChiDamage(state, state.players[defenderPlayer], burn);
     addLog(state, `Effect Script: Cybot dealt ${burn} bonus Chi damage based on ${defCard.name}'s Level.`);
   }
   if (defCard && /serge/i.test(defCard.name || '') && (result.type === 'killed' || result.type === 'mutual')) {
@@ -4181,7 +4213,7 @@ function activateCatalystEffect(state, playerIdx, zoneIdx, effectTag, manual) {
     }
     if (opp.fieldTrick) { opp.void.push(opp.fieldTrick.cardId); opp.fieldTrick = null; destroyed++; }
     const burn = destroyed * 300;
-    opp.chi = Math.max(0, opp.chi - burn);
+    applyChiDamage(state, opp, burn);
     state._brolyUsed = true;
     addLog(state, `Effect Script: Broly destroyed ${destroyed} opponent card(s) and dealt ${burn} Chi damage.`);
     return { ok:true };
@@ -4206,7 +4238,7 @@ function activateCatalystEffect(state, playerIdx, zoneIdx, effectTag, manual) {
       }
     }
     const burn = count * 300;
-    state.players[1 - playerIdx].chi = Math.max(0, state.players[1 - playerIdx].chi - burn);
+    applyChiDamage(state, state.players[1 - playerIdx], burn);
     addLog(state, `Effect Script: Naraku sent ${count} card(s) to the Void and dealt ${burn} Chi damage.`);
     return { ok:true };
   }
@@ -4387,7 +4419,7 @@ function activateCatalystEffect(state, playerIdx, zoneIdx, effectTag, manual) {
       }
     }
     const burn = destroyed * 300;
-    opp.chi = Math.max(0, opp.chi - burn);
+    applyChiDamage(state, opp, burn);
     markEffectUsed(state, playerIdx, slot.cardId, 'bellionWipe');
     addLog(state, `Effect Script: ${card.name} destroyed ${destroyed} opponent Catalyst(s) and dealt ${burn} Chi damage.`);
     return { ok:true };
@@ -4423,7 +4455,7 @@ function activateCatalystEffect(state, playerIdx, zoneIdx, effectTag, manual) {
     const discarded = p.hand.splice(0,1)[0];
     p.void.push(discarded);
     slot.extraAttackThisTurn = Number(slot.extraAttackThisTurn || 0) + 1;
-    opp.chi = Math.max(0, opp.chi - 800);
+    applyChiDamage(state, opp, 800);
     markEffectUsed(state, playerIdx, slot.cardId, 'cableBarrage');
     addLog(state, `Effect Script: Cable discarded ${getCard(discarded)?.name || 'a card'}, may attack twice, and dealt 800 Chi damage.`);
     return { ok:true };
@@ -4630,7 +4662,7 @@ function runConcealedResolutionScript(state, link) {
     attacker.tempAtkMod = Number(attacker.tempAtkMod || 0) - 700;
     const count = state.players[atkPlayer].catalysts.filter(Boolean).length;
     const burn = count * 500;
-    state.players[atkPlayer].chi = Math.max(0, state.players[atkPlayer].chi - burn);
+    applyChiDamage(state, state.players[atkPlayer], burn);
     addLog(state, `Effect Script: Dragon Fortress reduced the attacker by 700 Pressure and dealt ${burn} Chi damage.`);
   } else if (name === 'the chosen one') {
     const p = state.players[link.player];
@@ -4652,7 +4684,7 @@ function runConcealedResolutionScript(state, link) {
   } else if (name === 'area steal' && attacker) {
     pending.negated = true;
     const burn = Math.floor(getEffectivePressure(state, atkPlayer, atkZone) / 2);
-    state.players[atkPlayer].chi = Math.max(0, state.players[atkPlayer].chi - burn);
+    applyChiDamage(state, state.players[atkPlayer], burn);
     addLog(state, `Effect Script: Area Steal negated the attack and dealt ${burn} Chi damage.`);
   } else if (name === 'bang.') {
     let destroyed = 0;
@@ -4687,7 +4719,7 @@ function runConcealedResolutionScript(state, link) {
     destroyTrickTarget(state, targets.find(t => t.player === 1 - link.player) || targets[0], card.name);
   } else if (name === 'dragon of the darkness flame') {
     const burn = state.players[1 - link.player].catalysts.filter(Boolean).length * 500;
-    state.players[1 - link.player].chi = Math.max(0, state.players[1 - link.player].chi - burn);
+    applyChiDamage(state, state.players[1 - link.player], burn);
     addLog(state, `Effect Script: Dragon of the Darkness Flame dealt ${burn} Chi damage.`);
   } else if (name === 'spell negator') {
     if (state.players[link.player].chi >= 700) state.players[link.player].chi -= 700;
@@ -4702,7 +4734,7 @@ function runConcealedResolutionScript(state, link) {
   } else if (name === 'kamehameha counter attack' && attacker) {
     pending.negated = true;
     const burn = getEffectivePressure(state, atkPlayer, atkZone);
-    state.players[atkPlayer].chi = Math.max(0, state.players[atkPlayer].chi - burn);
+    applyChiDamage(state, state.players[atkPlayer], burn);
     addLog(state, `Effect Script: Kamehameha Counter Attack negated the attack and dealt ${burn} Chi damage.`);
   } else if (name === 'betrayal of the sand' && attacker) {
     if (state.players[link.player].chi >= 1000) state.players[link.player].chi -= 1000;
@@ -4762,10 +4794,10 @@ function runConcealedResolutionScript(state, link) {
     const mode = state.pendingAction?.mode ? String(state.pendingAction.mode) : '1';
     if (mode === '2') {
       if (p.chi < 1000) addLog(state, 'Effect Script: The Nebraska Family Mode 2 needs 1000 Chi.');
-      else { p.chi -= 1000; state.players[1-link.player].chi = Math.max(0, state.players[1-link.player].chi - 2000); addLog(state, 'Effect Script: The Nebraska Family dealt 2000 direct Chi damage (Mode 2).'); }
+      else { p.chi -= 1000; applyChiDamage(state, state.players[1-link.player], 2000); addLog(state, 'Effect Script: The Nebraska Family dealt 2000 direct Chi damage (Mode 2).'); }
     } else {
       if (p.chi < 500) addLog(state, 'Effect Script: The Nebraska Family Mode 1 needs 500 Chi.');
-      else { p.chi -= 500; state.players[1-link.player].chi = Math.max(0, state.players[1-link.player].chi - 1000); addLog(state, 'Effect Script: The Nebraska Family dealt 1000 direct Chi damage (Mode 1).'); }
+      else { p.chi -= 500; applyChiDamage(state, state.players[1-link.player], 1000); addLog(state, 'Effect Script: The Nebraska Family dealt 1000 direct Chi damage (Mode 1).'); }
     }
   }
 }
@@ -5224,6 +5256,7 @@ function normalSummon(state, playerIdx, handIdx, zoneIdx, position, tributeZones
   p.summonedThisTurn.add(zoneIdx);
 
   addLog(state, `P${playerIdx+1} Normal Spawned ${card.name} (Lv${card.level}, ${card.pr}/${card.cp}) in ${position === 'def' ? 'DEF' : 'ATK'} position.`);
+  recordDuelCue(state, 'spawn', playerIdx, {zone:zoneIdx});
   runOnSummonScripts(state, playerIdx, zoneIdx, 'normal');
   reconcileAttachedPalmTricks(state);
   return { ok: true };
@@ -5321,10 +5354,11 @@ function isNormalCatalystCard(card) {
   return !effectWords.test(desc);
 }
 
-function registerSpecialSummon(state, playerIdx, label) {
+function registerSpecialSummon(state, playerIdx, label, zone) {
   // Placement resolves before Shotgun; on-Spawn scripts and new actions follow it.
   const p = state.players[playerIdx];
   p.specialSummonCount += 1;
+  if (Number.isInteger(zone)) recordDuelCue(state, 'spawn', playerIdx, {zone});
   addLog(state, `Special Spawn resolved: P${playerIdx+1}${label ? ' — ' + label : ''}.`);
   const oppIdx = 1 - playerIdx;
   if (p.specialSummonCount < SHOTGUN_START) return;
@@ -5351,7 +5385,7 @@ function specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel) {
   p.summonedThisTurn.add(zoneIdx);
   const c = getCard(cardId);
   addLog(state, `P${playerIdx+1} Special Spawned ${c ? c.name : 'a card'} to C${zoneIdx+1}${sourceLabel ? ' via ' + sourceLabel : ''}.`);
-  registerSpecialSummon(state, playerIdx, sourceLabel);
+  registerSpecialSummon(state, playerIdx, sourceLabel, zoneIdx);
   runOnSummonScripts(state, playerIdx, zoneIdx, 'special');
   reconcileAttachedPalmTricks(state);
   return { ok: true, zoneIdx, cardId };
@@ -5401,6 +5435,7 @@ function libraSummon(state, playerIdx, handIdxs, zoneIdxs) {
   for (const entry of chosen) {
     p.catalysts[entry.z] = { cardId: entry.id, position: 'atk', faceDown: false, attackedThisTurn: false };
     p.summonedThisTurn.add(entry.z);
+    recordDuelCue(state, 'spawn', playerIdx, {zone:entry.z});
     addLog(state, `Libra Spawn: ${entry.card.name} entered C${entry.z+1}.`);
   }
   registerSpecialSummon(state, playerIdx, 'Libra Spawn');
@@ -6164,7 +6199,7 @@ function moveCatalystForFlip(state, playerIdx, action, battle, cardName) {
     addLog(state, `Effect Script: ${cardName} returned a Catalyst to hand.`);
     return;
   }
-  runOnSelfDestroyed(state, targetPlayer, slot.cardId, { destroyerPlayer:playerIdx, reason:'effect' });
+  runOnSelfDestroyed(state, targetPlayer, slot.cardId, { zone, destroyerPlayer:playerIdx, reason:'effect' });
   if (target.catalysts[zone] === slot) target.catalysts[zone] = null;
   owner.void.push(slot.cardId);
   if (targetPlayer !== playerIdx) state.players[playerIdx].kills++;
@@ -6236,7 +6271,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         damageMultiplier = 2;
         addLog(state, `Effect Script: Ryoko Masaki rolled ${roll} and will double the battle damage it deals this battle.`);
       } else {
-        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'effect' });
+        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { zone:attackerZone, destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'effect' });
         atk.catalysts[attackerZone] = null;
         atk.void.push(atkCat.cardId);
         addLog(state, `Effect Script: Ryoko Masaki rolled ${roll} and destroyed itself before damage calculation.`);
@@ -6257,7 +6292,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
     // Direct attack
     let dmg = def.preventBattleDamage ? 0 : atkPR * damageMultiplier;
     if (atkCat._halfDirectDamage) dmg = Math.floor(dmg / 2);
-    def.chi = Math.max(0, def.chi - dmg);
+    applyChiDamage(state, def, dmg);
     addLog(state, `⚔ P${attackerPlayer+1}'s ${atkCard.name} (${atkPR}) attacks directly! ${dmg} Logic damage to P${defenderPlayer+1}'s Chi.`);
     addLog(state, `Chi: P${defenderPlayer+1} = ${def.chi}`);
     // Battle damage triggers
@@ -6295,14 +6330,14 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
     if (atkPR > defPR) {
       // Attacker wins — defender to Void (Kill)
       const dmg = (atkPR - defPR) * damageMultiplier;
-      def.chi = Math.max(0, def.chi - dmg);
+      applyChiDamage(state, def, dmg);
       if (defCat._surviveBattleOnce) {
         defCat._surviveBattleOnce = false;
         addLog(state, `⚔ ATK vs ATK: ${atkCard.name} (${atkPR}) beats ${defCard.name} (${defPR}), but ${defCard.name} survived battle destruction once this turn. ${dmg} Logic damage.`);
         setLastBattleResult(state, { type:'survive_battle', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Battle damage dealt, defender survived once-per-turn protection.` });
         result = { type:'survive_battle', dmg };
       } else {
-        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
+        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
@@ -6314,14 +6349,14 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
     } else if (atkPR < defPR) {
       // Defender wins — attacker to Void
       const dmg = defPR - atkPR;
-      atk.chi = Math.max(0, atk.chi - dmg);
+      applyChiDamage(state, atk, dmg);
       if (atkCat._surviveBattleOnce) {
         atkCat._surviveBattleOnce = false;
         addLog(state, `⚔ ATK vs ATK: ${defCard.name} (${defPR}) beats ${atkCard.name} (${atkPR}), but ${atkCard.name} survived battle destruction once this turn. ${dmg} recoil damage to P${attackerPlayer+1}.`);
         setLastBattleResult(state, { type:'survive_battle', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Attacker survived once-per-turn battle protection.` });
         result = { type:'survive_battle', dmg };
       } else {
-        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle' });
+        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { zone:attackerZone, destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle' });
         atk.catalysts[attackerZone] = null;
         state.players[attackerOwner].void.push(atkCat.cardId);
         def.kills++;
@@ -6337,14 +6372,14 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
       if (atkProtected) atkCat._surviveBattleOnce = false;
       if (defProtected) defCat._surviveBattleOnce = false;
       if (!atkProtected) {
-        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle' });
+        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { zone:attackerZone, destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle' });
         atk.catalysts[attackerZone] = null;
         state.players[attackerOwner].void.push(atkCat.cardId);
         def.kills++;
         addRoadToGreatnessCounter(state, defenderPlayer, 1);
       }
       if (!defProtected) {
-        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
+        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
@@ -6361,11 +6396,11 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
       const rapierDamage = (rapiers + (atkCat._rapier ? 1 : 0)) * (atkPR - defCP);
       if (isGreat) {
         // Great Card → Void as Kill
-        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
+        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
-        if (rapierDamage) def.chi = Math.max(0, def.chi - rapierDamage);
+        if (rapierDamage) applyChiDamage(state, def, rapierDamage);
         addLog(state, `⚔ ATK vs DEF (Great): ${atkCard.name} (${atkPR}) beats ${defCard.name} ★ (CP ${defCP}). Great Card → Void. +1 Kill. ${rapierDamage ? `Rapier inflicted ${rapierDamage} Chi damage.` : 'No Logic damage.'}`);
         setLastBattleResult(state, { type:'great_kill', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:rapierDamage, summary:'Great Card sent to Void. Kill scored.' });
         addRoadToGreatnessCounter(state, attackerPlayer, 1);
@@ -6384,7 +6419,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         }
         if (atk.catalysts[attackerZone]?._shikonJewel) bonusChi += Math.max(0, atkPR - defCP);
         if (bonusChi > 0) {
-          def.chi = Math.max(0, def.chi - bonusChi);
+          applyChiDamage(state, def, bonusChi);
           addLog(state, `Effect Script: ${atkCard.name} inflicted ${bonusChi} bonus Chi damage through a DEF-position battle.`);
           if (atk.catalysts[attackerZone]?._shikonJewel) { const drawn = drawCard(state, attackerPlayer); if (drawn) addLog(state, `Effect Script: Shikon Jewel drew ${getCard(drawn)?.name || 'a card'} after inflicting battle damage.`); }
         }
@@ -6400,7 +6435,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
     } else {
       // ATK < DEF — rebound Chi damage, no Kill/Capture
       const dmg = counterPressureDamage(state, attackerPlayer, atkPR, defCP);
-      atk.chi = Math.max(0, atk.chi - dmg);
+      applyChiDamage(state, atk, dmg);
       addLog(state, `⚔ ATK vs DEF: ${atkCard.name} (${atkPR}) < ${defCard.name} (CP ${defCP}). No Kill. No Capture. P${attackerPlayer+1} takes ${dmg} Chi damage.`);
       setLastBattleResult(state, { type:'rebound', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Rebound for ${dmg} Chi damage. No Kill, no Capture.` });
       result = { type: 'rebound', dmg };
@@ -6824,7 +6859,7 @@ function custom_tsunadeRevive(state, playerIdx) {
   p.chi-=1000;
   const[tId]=p.void.splice(vi,1);
   p.catalysts[ez]={cardId:tId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:1600,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Tsunade');
+  registerSpecialSummon(state,playerIdx,'Tsunade',ez);
   addLog(state,'Effect Script: Tsunade revived from Void (2000/2800).');
 }
 function custom_orochimaruSS(state, playerIdx) {
@@ -6839,7 +6874,7 @@ function custom_orochimaruSS(state, playerIdx) {
   p.void.push(p.catalysts[tZ].cardId); p.catalysts[tZ]=null;
   const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0){p.hand.push(sId);addLog(state,'Effect Script: Orochimaru — no empty zone.');return;}
   p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Orochimaru');
+  registerSpecialSummon(state,playerIdx,'Orochimaru',ez);
   state._orochiUses[k]=(state._orochiUses[k]||0)+1;
   addLog(state,`Effect Script: Orochimaru SS'd ${getCard(sId)?.name||'a Catalyst'} (${state._orochiUses[k]}/2 uses).`);
 }
@@ -6960,7 +6995,7 @@ function custom_sailorMarsTribute(state, playerIdx) {
   const p=state.players[playerIdx];
   const z=p.catalysts.findIndex(Boolean); if(z<0){addLog(state,'Effect Script: Sailor Mars needs a tribute.');return;}
   p.void.push(p.catalysts[z].cardId); p.catalysts[z]=null;
-  for(const pl of state.players) pl.chi=Math.max(0,pl.chi-1000);
+  for(const pl of state.players) applyChiDamage(state, pl, 1000);
   addLog(state,'Effect Script: Sailor Mars tributed 1 Catalyst, dealt 1000 damage to both players.');
   checkWinConditions(state);
 }
@@ -6985,7 +7020,7 @@ function custom_koenmaFlip(state, playerIdx) {
   const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}
   const[sId]=p.hand.splice(hi,1);
   p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Koenma');
+  registerSpecialSummon(state,playerIdx,'Koenma',ez);
   addLog(state,`Effect Script: Koenma (Flip) SS'd ${getCard(sId)?.name||'a Demon/Spirit'}.`);
 }
 function custom_kaykoFlip(state, playerIdx) {
@@ -7012,7 +7047,7 @@ function custom_yukinaFlip(state, playerIdx) {
   const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}
   const[sId]=p.hand.splice(hi,1);
   p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Yukina');
+  registerSpecialSummon(state,playerIdx,'Yukina',ez);
   addLog(state,`Effect Script: Yukina (Flip) SS'd ${getCard(sId)?.name||'Kuwabara/Hiei'}.`);
 }
 function custom_yokoKuramaFlip(state, playerIdx) {
@@ -7022,7 +7057,7 @@ function custom_yokoKuramaFlip(state, playerIdx) {
   const roll=Math.floor(Math.random()*2);
   if(roll===0){
     const opp=state.players[1-playerIdx]; const oz=opp.catalysts.findIndex(Boolean);
-    if(oz>=0){opp.void.push(opp.catalysts[oz].cardId);opp.catalysts[oz]=null;p.kills++;addLog(state,'Effect Script: Yoko Kurama (Flip HEADS) destroyed 1 opponent Catalyst. +1 Kill.');checkWinConditions(state);}
+    if(oz>=0){sendDestroyedCatalystToVoid(state, 1 - playerIdx, oz);p.kills++;addLog(state,'Effect Script: Yoko Kurama (Flip HEADS) destroyed 1 opponent Catalyst. +1 Kill.');checkWinConditions(state);}
   } else {
     p.catalysts[z].cannotAttackThisTurn=true;
     addLog(state,'Effect Script: Yoko Kurama (Flip TAILS) cannot attack this turn.');
@@ -7036,7 +7071,7 @@ function custom_yusukeRemoveCounter(state, playerIdx) {
   if((slot._yusukeCounters||0)<2){addLog(state,`Effect Script: Yusuke needs 2 counters (has ${slot._yusukeCounters||0}).`);return;}
   slot._yusukeCounters-=2;
   const opp=state.players[1-playerIdx]; const oz=opp.catalysts.findIndex(Boolean);
-  if(oz>=0){opp.void.push(opp.catalysts[oz].cardId);opp.catalysts[oz]=null;p.kills++;addLog(state,'Effect Script: Yusuke removed 2 counters, destroyed 1 Catalyst. +1 Kill.');checkWinConditions(state);}
+  if(oz>=0){sendDestroyedCatalystToVoid(state, 1 - playerIdx, oz);p.kills++;addLog(state,'Effect Script: Yusuke removed 2 counters, destroyed 1 Catalyst. +1 Kill.');checkWinConditions(state);}
   else addLog(state,'Effect Script: Yusuke removed 2 counters — no target.');
 }
 function custom_buiDiscardBoost(state, playerIdx) {
@@ -7063,7 +7098,7 @@ function custom_gunfightMirror(state, playerIdx, damage) {
   const p=state.players[playerIdx], opp=state.players[1-playerIdx];
   const hasWarrior=p.catalysts.some(s=>s&&cardHasKind(getCard(s.cardId)||{},'Warrior'));
   if(!hasWarrior) return;
-  opp.chi=Math.max(0,opp.chi-damage);
+  applyChiDamage(state, opp, damage);
   addLog(state,`Effect Script: Gun Fight mirrored ${damage} Battle Damage to opponent.`);
   checkWinConditions(state);
 }
@@ -7073,7 +7108,7 @@ function custom_gunfightMirror(state, playerIdx, damage) {
 function dispatchPatch55Activated(state, playerIdx, actionName, manual) {
   if (actionName === 'custom_lavosDie')           custom_lavosDie(state, playerIdx);
   else if (actionName === 'custom_gigaGaiaShield') { const p=state.players[playerIdx];if(p.chi<500){addLog(state,'Effect Script: Giga Gaia needs 500 Chi.');return;}p.chi-=500;p._gigaGaiaShieldThisTurn=true;addLog(state,'Effect Script: Giga Gaia paid 500 Chi — next Concealed Trick targeting it is negated.'); }
-  else if (actionName === 'custom_motherBrainDestroy') { const p=state.players[playerIdx],opp=state.players[1-playerIdx];if(p.chi<2000){addLog(state,'Effect Script: Mother Brain needs 2000 Chi.');return;}const z=opp.catalysts.findIndex(s=>s&&!s.faceDown&&getAllCardEffects(s.cardId).length>0);if(z<0){addLog(state,'Effect Script: Mother Brain — no face-up effect Catalyst.');return;}p.chi-=2000;const c=getCard(opp.catalysts[z].cardId);opp.void.push(opp.catalysts[z].cardId);opp.catalysts[z]=null;p.kills++;addLog(state,`Effect Script: Mother Brain paid 2000 Chi, destroyed ${c?.name||'an effect Catalyst'}. +1 Kill.`);checkWinConditions(state); }
+  else if (actionName === 'custom_motherBrainDestroy') { const p=state.players[playerIdx],opp=state.players[1-playerIdx];if(p.chi<2000){addLog(state,'Effect Script: Mother Brain needs 2000 Chi.');return;}const z=opp.catalysts.findIndex(s=>s&&!s.faceDown&&getAllCardEffects(s.cardId).length>0);if(z<0){addLog(state,'Effect Script: Mother Brain — no face-up effect Catalyst.');return;}p.chi-=2000;const c=getCard(opp.catalysts[z].cardId);sendDestroyedCatalystToVoid(state, 1 - playerIdx, z);p.kills++;addLog(state,`Effect Script: Mother Brain paid 2000 Chi, destroyed ${c?.name||'an effect Catalyst'}. +1 Kill.`);checkWinConditions(state); }
   else if (actionName === 'custom_narutoChoice')   custom_narutoChoice(state, playerIdx, manual&&manual.choice);
   else if (actionName === 'custom_sasukeCopyPR')   custom_sasukeCopyPR(state, playerIdx);
   else if (actionName === 'custom_kakashiCopy')    custom_kakashiCopy(state, playerIdx);
@@ -7108,24 +7143,24 @@ function custom_robinSummon(state,pi){const found=addCardToHandFromVoidByPredica
 function custom_robinActivated(state,pi){const p=state.players[pi];if(p.chi<800){addLog(state,'Effect Script: Nico Robin needs 800 Chi.');return;}const oz=state.players[1-pi].catalysts.findIndex(s=>s&&!s.faceDown);if(oz<0){addLog(state,'Effect Script: Nico Robin — no face-up opponent Catalyst.');return;}p.chi-=800;const c=getCard(state.players[1-pi].catalysts[oz].cardId);state.players[1-pi].void.push(state.players[1-pi].catalysts[oz].cardId);state.players[1-pi].catalysts[oz]=null;p.kills++;addLog(state,`Effect Script: Nico Robin destroyed ${c?.name||'a Catalyst'}. +1 Kill.`);checkWinConditions(state);}
 function custom_frankyBoost(state,pi){const p=state.players[pi];const z=p.catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'franky'));if(z<0)return;p.catalysts[z].atkMod=(p.catalysts[z].atkMod||0)+500;p.catalysts[z].cannotAttackThisTurn=true;addLog(state,'Effect Script: Franky +500 Pressure until End Phase. Cannot attack this turn.');}
 function custom_brookRevive(state,pi){queueDelayedRevive(state,pi,state.players[pi].void.slice(-1)[0]||'',{});addLog(state,'Effect Script: Brook will revive next Ignition Phase.');}
-function custom_aceBurn(state,pi){state.players[1-pi].chi=Math.max(0,state.players[1-pi].chi-500);addLog(state,'Effect Script: Portgas D. Ace inflicted 500 extra direct attack damage.');checkWinConditions(state);}
+function custom_aceBurn(state,pi){applyChiDamage(state, state.players[1-pi], 500);addLog(state,'Effect Script: Portgas D. Ace inflicted 500 extra direct attack damage.');checkWinConditions(state);}
 function custom_lawSwap(state,pi){const p=state.players[pi],opp=state.players[1-pi];if(p.chi<1000){addLog(state,'Effect Script: Law needs 1000 Chi.');return;}const mz=p.catalysts.findIndex(Boolean),oz=opp.catalysts.findIndex(Boolean);if(mz<0||oz<0){addLog(state,'Effect Script: Law — need Catalysts on both fields.');return;}p.chi-=1000;const tmp=p.catalysts[mz];p.catalysts[mz]=opp.catalysts[oz];opp.catalysts[oz]=tmp;addLog(state,`Effect Script: Law swapped ${getCard(p.catalysts[mz].cardId)?.name||'a Catalyst'} with ${getCard(opp.catalysts[oz].cardId)?.name||'a Catalyst'}.`);}
 function custom_kidKill(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'kid'));if(z>=0){state.players[pi].catalysts[z].atkMod=(state.players[pi].catalysts[z].atkMod||0)+300;addLog(state,'Effect Script: Kid permanently gained 300 Pressure.');}};
 function custom_bachiraNegate(state,pi){addLog(state,'Effect Script: Bachira negated attack and gained 300 Pressure (capture trigger).');const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'bachira'));if(z>=0)state.players[pi].catalysts[z].atkMod=(state.players[pi].catalysts[z].atkMod||0)+300;}
-function custom_nanaseSummon(state,pi){const p=state.players[pi];const idx=p.hand.findIndex(id=>{const c=getCard(id);return c&&c.cardType==='Catalyst'&&Number(c.level||0)<=3&&cardHasKind(c,'Warrior');});if(idx<0){addLog(state,'Effect Script: Nanase — no Warrior Lv3 or lower in hand.');return;}const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0)return;const[sId]=p.hand.splice(idx,1);p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};registerSpecialSummon(state,pi,'Nanase');addLog(state,`Effect Script: Nanase SS'd ${getCard(sId)?.name||'a Warrior Lv3'}.`);}
+function custom_nanaseSummon(state,pi){const p=state.players[pi];const idx=p.hand.findIndex(id=>{const c=getCard(id);return c&&c.cardType==='Catalyst'&&Number(c.level||0)<=3&&cardHasKind(c,'Warrior');});if(idx<0){addLog(state,'Effect Script: Nanase — no Warrior Lv3 or lower in hand.');return;}const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0)return;const[sId]=p.hand.splice(idx,1);p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};registerSpecialSummon(state,pi,'Nanase',ez);addLog(state,`Effect Script: Nanase SS'd ${getCard(sId)?.name||'a Warrior Lv3'}.`);}
 function custom_kuonSwitch(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz<0){addLog(state,'Effect Script: Kuon — no opponent Catalyst.');return;}const slot=opp.catalysts[oz];slot.position=slot.position==='atk'?'cp':'atk';addLog(state,`Effect Script: Kuon switched ${getCard(slot.cardId)?.name||'a Catalyst'} to ${slot.position.toUpperCase()}.`);}
 function custom_gagaShield(state,pi){const p=state.players[pi];const z=p.catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'gagamaru'));if(z>=0){p.catalysts[z]._gagaShieldThisTurn=true;addLog(state,'Effect Script: Gagamaru negates the next attack targeting an ally this Battle Phase.');}}
-function custom_tokimitsuSummon(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(s=>s&&Number(getCard(s.cardId)?.cp||0)<Number(getCard(opp.catalysts[opp.catalysts.findIndex(Boolean)]?.cardId)?.cp||999));if(oz>=0){opp.void.push(opp.catalysts[oz].cardId);opp.catalysts[oz]=null;state.players[pi].kills++;addLog(state,`Effect Script: Tokimitsu destroyed the opponent's lowest CP Catalyst. +1 Kill.`);checkWinConditions(state);}}
+function custom_tokimitsuSummon(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(s=>s&&Number(getCard(s.cardId)?.cp||0)<Number(getCard(opp.catalysts[opp.catalysts.findIndex(Boolean)]?.cardId)?.cp||999));if(oz>=0){sendDestroyedCatalystToVoid(state, 1 - pi, oz);state.players[pi].kills++;addLog(state,`Effect Script: Tokimitsu destroyed the opponent's lowest CP Catalyst. +1 Kill.`);checkWinConditions(state);}}
 
 // AOT
 function custom_historiaHeal(state,pi){state.players[pi].chi=Math.min(state.players[pi].chi+500,99999);addLog(state,'Effect Script: Historia gained 500 Chi on spawn.');}
-function custom_bertBurn(state,pi){state.players[1-pi].chi=Math.max(0,state.players[1-pi].chi-800);addLog(state,'Effect Script: Bertholdt inflicted 800 damage on destroy.');checkWinConditions(state);}
+function custom_bertBurn(state,pi){applyChiDamage(state, state.players[1-pi], 800);addLog(state,'Effect Script: Bertholdt inflicted 800 damage on destroy.');checkWinConditions(state);}
 function custom_hangePeek(state,pi){const p=state.players[pi];if(!p.deck.length){addLog(state,'Effect Script: Hange — empty deck.');return;}const c=getCard(p.deck[0]);if(c&&c.cardType!=='Catalyst'){const d=p.deck.shift();p.void.push(d);addLog(state,`Effect Script: Hange peeked ${c?.name||'top card'} — it was a Trick, discarded.`);}else addLog(state,`Effect Script: Hange peeked top card: ${c?.name||'unknown'}.`);}
 
 // BOR
 function custom_saradaPeek(state,pi){const opp=state.players[1-pi];if(!opp.hand.length){addLog(state,'Effect Script: Sarada — opponent hand empty.');return;}const idx=Math.floor(Math.random()*opp.hand.length);const c=getCard(opp.hand[idx]);const discarded=opp.hand.splice(idx,1)[0];opp.void.push(discarded);addLog(state,`Effect Script: Sarada looked at opponent's hand and discarded ${c?.name||'a card'}.`);}
 function custom_mitsukiBoost(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'mitsuki'));if(z<0)return;state.players[pi].catalysts[z].atkMod=(state.players[pi].catalysts[z].atkMod||0)+500;state.players[pi].catalysts[z].cpMod=(state.players[pi].catalysts[z].cpMod||0)+500;addLog(state,'Effect Script: Mitsuki +500 PR/CP until End Phase.');}
-function custom_kawakiKarma(state,pi){if(!state._kawakiCounters)state._kawakiCounters=0;if(state._kawakiCounters<1){addLog(state,'Effect Script: Kawaki has no Karma Counters.');return;}state._kawakiCounters--;const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz<0){addLog(state,'Effect Script: Kawaki — no opponent Catalyst.');return;}opp.void.push(opp.catalysts[oz].cardId);opp.catalysts[oz]=null;state.players[pi].kills++;addLog(state,`Effect Script: Kawaki removed 1 Karma Counter, destroyed 1 Catalyst. +1 Kill.`);checkWinConditions(state);}
+function custom_kawakiKarma(state,pi){if(!state._kawakiCounters)state._kawakiCounters=0;if(state._kawakiCounters<1){addLog(state,'Effect Script: Kawaki has no Karma Counters.');return;}state._kawakiCounters--;const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz<0){addLog(state,'Effect Script: Kawaki — no opponent Catalyst.');return;}sendDestroyedCatalystToVoid(state, 1 - pi, oz);state.players[pi].kills++;addLog(state,`Effect Script: Kawaki removed 1 Karma Counter, destroyed 1 Catalyst. +1 Kill.`);checkWinConditions(state);}
 function custom_naruto7thClone(state,pi){const p=state.players[pi];const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0){addLog(state,'Effect Script: No zone for Shadow Clone Token.');return;}p.catalysts[ez]={cardId:'__shadowClone__',position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false,isToken:true,tokenName:'Shadow Clone Token',tokenPR:1000,tokenCP:800};addLog(state,'Effect Script: Naruto (7th Hokage) SS\'d a Shadow Clone Token (1000/800).');}
 function custom_sasukeTrickNuke(state,pi){const tgts=getAllDestroyableTrickTargets(state).filter(t=>t.player!==pi).slice(0,2);for(const t of tgts)destroyTrickTarget(state,t,'Sasuke Uchiha Rogue');addLog(state,`Effect Script: Sasuke Rogue destroyed ${tgts.length} Palm/Concealed Trick(s) on spawn.`);}
 function custom_codeBoost(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'code'));if(z<0)return;const discards=state._codeDiscardCount||0;state.players[pi].catalysts[z].atkMod=discards*300;}
@@ -7151,21 +7186,21 @@ function custom_yujiSearch(state,pi){const found=addCardToHandFromDeckByPredicat
 
 // SL1
 function custom_igrisToken(state,pi){const p=state.players[pi];const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0)return;p.catalysts[ez]={cardId:'__shadow_token__',position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false,isToken:true,tokenName:'Shadow Token',tokenPR:800,tokenCP:800};addLog(state,'Effect Script: Shadow Soldier Igris SS\'d a Shadow Token (800/800).');}
-function custom_kaiselDestroy(state,pi){const opp=state.players[1-pi];const faceDowns=[];for(let i=0;i<5;i++)if(opp.catalysts[i]&&opp.catalysts[i].faceDown)faceDowns.push(i);for(const z of faceDowns){opp.void.push(opp.catalysts[z].cardId);opp.catalysts[z]=null;state.players[pi].kills++;}addLog(state,`Effect Script: Shadow Mage Kaisel destroyed ${faceDowns.length} face-down Catalyst(s). +${faceDowns.length} Kill(s).`);if(faceDowns.length)checkWinConditions(state);}
+function custom_kaiselDestroy(state,pi){const opp=state.players[1-pi];const faceDowns=[];for(let i=0;i<5;i++)if(opp.catalysts[i]&&opp.catalysts[i].faceDown)faceDowns.push(i);for(const z of faceDowns){sendDestroyedCatalystToVoid(state, 1 - pi, z);state.players[pi].kills++;}addLog(state,`Effect Script: Shadow Mage Kaisel destroyed ${faceDowns.length} face-down Catalyst(s). +${faceDowns.length} Kill(s).`);if(faceDowns.length)checkWinConditions(state);}
 function custom_baekSearch(state,pi){const found=addCardToHandFromDeckByPredicate(state,pi,c=>cardNameHas(c,'hunter'));if(found)addLog(state,`Effect Script: Baek Yoon-ho searched ${found.name} after a kill.`);}
 function custom_minBoost(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'min byung'));if(z>=0){state.players[pi].catalysts[z].atkMod=(state.players[pi].catalysts[z].atkMod||0)+500;addLog(state,'Effect Script: Min Byung-Gyu +500 Pressure on spawn.');}}
 
 // DBZ
 function custom_ss4VegetaRitual(state,pi){const p=state.players[pi];const bi=p.hand.findIndex(id=>cardNameHas(getCard(id)||{},'vegeta - super saiyan'));if(bi<0){addLog(state,'Effect Script: SS4 Vegeta needs Vegeta SS in hand to activate.');return;}const[sId]=p.hand.splice(bi,1);p.void.push(sId);const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}addLog(state,'Effect Script: Vegeta SS4 Special Spawned via Vegeta SS sacrifice.');}
 function custom_ss4GokuRitual(state,pi){const p=state.players[pi];const bi=p.hand.findIndex(id=>cardNameHas(getCard(id)||{},'goku - super saiyan'));if(bi<0){addLog(state,'Effect Script: SS4 Goku needs Goku SS in hand to activate.');return;}const[sId]=p.hand.splice(bi,1);p.void.push(sId);addLog(state,'Effect Script: Goku SS4 Special Spawned via Goku SS sacrifice.');}
-function custom_saiyanFury(state,pi){const p=state.players[pi];const si=p.void.findIndex(id=>cardNameHas(getCard(id)||{},'saiyan'));if(si<0){addLog(state,'Effect Script: Saiyan Fury — no Saiyan in Void.');return;}const[sId]=p.void.splice(si,1);const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};registerSpecialSummon(state,pi,'Saiyan Fury');addLog(state,`Effect Script: Saiyan Fury revived ${getCard(sId)?.name||'a Saiyan'} after opponent destroyed one.`);}
+function custom_saiyanFury(state,pi){const p=state.players[pi];const si=p.void.findIndex(id=>cardNameHas(getCard(id)||{},'saiyan'));if(si<0){addLog(state,'Effect Script: Saiyan Fury — no Saiyan in Void.');return;}const[sId]=p.void.splice(si,1);const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};registerSpecialSummon(state,pi,'Saiyan Fury',ez);addLog(state,`Effect Script: Saiyan Fury revived ${getCard(sId)?.name||'a Saiyan'} after opponent destroyed one.`);}
 function custom_youngGohanSSCond(state,pi){const p=state.players[pi];if(p.catalysts.filter(Boolean).length>1){addLog(state,'Effect Script: Young Gohan SS — field must be empty.');return;}addLog(state,'Effect Script: Young Gohan SS condition met (sole Catalyst).');}
 function custom_krillinSearch(state,pi){const found=addCardToHandFromDeckByPredicate(state,pi,c=>cardNameHas(c,'android'));if(found)addLog(state,`Effect Script: Krillin searched ${found.name} after inflicting damage.`);}
-function custom_majinBuuSummon(state,pi){const opp=state.players[1-pi];for(let i=0;i<5;i++){if(opp.catalysts[i]&&opp.catalysts[i].faceDown){opp.void.push(opp.catalysts[i].cardId);opp.catalysts[i]=null;state.players[pi].kills++;}}addLog(state,'Effect Script: Majin Buu destroyed all face-down Catalysts on opponent field.');checkWinConditions(state);}
+function custom_majinBuuSummon(state,pi){const opp=state.players[1-pi];for(let i=0;i<5;i++){if(opp.catalysts[i]&&opp.catalysts[i].faceDown){sendDestroyedCatalystToVoid(state, 1 - pi, i);state.players[pi].kills++;}}addLog(state,'Effect Script: Majin Buu destroyed all face-down Catalysts on opponent field.');checkWinConditions(state);}
 function custom_hitImmune(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'hit'));if(z>=0)state.players[pi].catalysts[z]._immunePalmConcealed=true;}
 function custom_jirenDamagePR(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'jiren'));if(z<0)return;const dmg=state._jirenDamageTaken||0;state.players[pi].catalysts[z].atkMod=Math.floor(dmg/100)*200;}
-function custom_beerusNuke(state,pi){const p=state.players[pi],opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]){opp.void.push(opp.catalysts[i].cardId);opp.catalysts[i]=null;p.kills++;n++;}if(p.catalysts[i]&&!cardNameHas(getCard(p.catalysts[i].cardId)||{},'beerus')){p.void.push(p.catalysts[i].cardId);p.catalysts[i]=null;n++;}}addLog(state,`Effect Script: Beerus destroyed all other Catalysts (${n} total).`);checkWinConditions(state);}
-function custom_friezaBurn(state,pi){state.players[1-pi].chi=Math.max(0,state.players[1-pi].chi-600);addLog(state,'Effect Script: Frieza (Golden Form) inflicted 600 damage after a kill.');checkWinConditions(state);}
+function custom_beerusNuke(state,pi){const p=state.players[pi],opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]){sendDestroyedCatalystToVoid(state, 1 - pi, i);p.kills++;n++;}if(p.catalysts[i]&&!cardNameHas(getCard(p.catalysts[i].cardId)||{},'beerus')){p.void.push(p.catalysts[i].cardId);p.catalysts[i]=null;n++;}}addLog(state,`Effect Script: Beerus destroyed all other Catalysts (${n} total).`);checkWinConditions(state);}
+function custom_friezaBurn(state,pi){applyChiDamage(state, state.players[1-pi], 600);addLog(state,'Effect Script: Frieza (Golden Form) inflicted 600 damage after a kill.');checkWinConditions(state);}
 function custom_hitDBSImmune(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'hit'));if(z>=0)state.players[pi].catalysts[z]._immunePalmConcealed=true;}
 function custom_jirenDBSPR(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'jiren'));if(z<0)return;const dmg=state._jirenDBSDamage||0;state.players[pi].catalysts[z].atkMod=Math.floor(dmg/100)*200;}
 function custom_vegBlueBoost(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'vegeta - super saiyan blue'));if(z<0)return;const count=state.players[pi].void.filter(id=>cardHasKind(getCard(id)||{},'Saiyan')).length;state.players[pi].catalysts[z].atkMod=count*300;}
@@ -7181,13 +7216,13 @@ function custom_puurCopy(state,pi){addLog(state,'Effect Script: Puar copied a fo
 
 // FF7
 function custom_yuffieVillainSteal(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'yuffie kisaragi - the villian'));if(z<0)return;state.players[pi].catalysts[z]._canStealEquip=true;}
-function custom_sephirothWipe(state,pi){const opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]&&!CTFDeckUtils.isGreatCard(getCard(opp.catalysts[i].cardId))){opp.void.push(opp.catalysts[i].cardId);opp.catalysts[i]=null;state.players[pi].kills++;n++;}}addLog(state,`Effect Script: Sephiroth (Trance) wiped ${n} non-Great Catalysts. +${n} Kill(s).`);checkWinConditions(state);}
+function custom_sephirothWipe(state,pi){const opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]&&!CTFDeckUtils.isGreatCard(getCard(opp.catalysts[i].cardId))){sendDestroyedCatalystToVoid(state, 1 - pi, i);state.players[pi].kills++;n++;}}addLog(state,`Effect Script: Sephiroth (Trance) wiped ${n} non-Great Catalysts. +${n} Kill(s).`);checkWinConditions(state);}
 function custom_redXIIISearch(state,pi){const found=addCardToHandFromDeckByPredicate(state,pi,c=>cardHasKind(c,'Beast'));if(found)addLog(state,`Effect Script: Red XIII (Trance) searched ${found.name}.`);}
 
 // INU
 function custom_mirokuRFG(state,pi){const p=state.players[pi];if(p.chi<1000){addLog(state,'Effect Script: Miroku needs 1000 Chi.');return;}const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(s=>s&&cardHasKind(getCard(s.cardId)||{},'Demon'));if(oz<0){addLog(state,'Effect Script: Miroku — no Demon-type opponent Catalyst.');return;}p.chi-=1000;const c=getCard(opp.catalysts[oz].cardId);opp.rfg.push(opp.catalysts[oz].cardId);opp.catalysts[oz]=null;p.kills++;addLog(state,`Effect Script: Miroku paid 1000 Chi and banished ${c?.name||'a Demon'}. +1 Kill.`);checkWinConditions(state);}
 function custom_shippoFlip(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(s=>s&&!s.faceDown);if(oz>=0){opp.catalysts[oz].atkMod=(opp.catalysts[oz].atkMod||0)-400;addLog(state,'Effect Script: Shippo (Flip) reduced an opponent Catalyst by 400 Pressure.');}}
-function custom_kikyoDestroy(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz>=0){opp.void.push(opp.catalysts[oz].cardId);opp.catalysts[oz]=null;state.players[pi].kills++;addLog(state,'Effect Script: Kikyo destroyed 1 opponent Catalyst on destroy. +1 Kill.');checkWinConditions(state);}}
+function custom_kikyoDestroy(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz>=0){sendDestroyedCatalystToVoid(state, 1 - pi, oz);state.players[pi].kills++;addLog(state,'Effect Script: Kikyo destroyed 1 opponent Catalyst on destroy. +1 Kill.');checkWinConditions(state);}}
 function custom_sessKill(state,pi){state.players[pi].chi=Math.min(state.players[pi].chi+500,99999);addLog(state,'Effect Script: Sesshomaru gained 500 Chi after a kill.');}
 function custom_bankotsuGrow(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'bankotsu'));if(z>=0){state.players[pi].catalysts[z].atkMod=(state.players[pi].catalysts[z].atkMod||0)+200;addLog(state,'Effect Script: Bankotsu permanently +200 Pressure after a kill.');}}
 
@@ -7210,7 +7245,7 @@ function custom_droppingTheTowel(state,pi){const found=addCardToHandFromDeckByNa
 function custom_mihoshiSS(state,pi){const p=state.players[pi];if(p.chi<1000){addLog(state,'Effect Script: Mihoshi needs 1000 Chi.');return;}const res=specialSummonFromHandOrDeckOrVoidByPredicate(state,pi,c=>cardNameHas(c,'mihoshi')&&c.cardType==='Catalyst','Mihoshi');addLog(state,res.ok?'Effect Script: Mihoshi SS\'d from hand/deck/void.':`Effect Script: Mihoshi SS failed. (${res.msg})`);if(res.ok)p.chi-=1000;}
 function custom_sasamiFlip(state,pi){const p=state.players[pi];for(let i=0;i<2;i++){if(p.void.length){const id=p.void.pop();p.deck.push(id);}}p.deck.sort(()=>Math.random()-.5);addLog(state,'Effect Script: Sasami (Flip) returned 2 Void cards to Deck and shuffled.');}
 function custom_washuChi(state,pi){if(!state._washuApplied){state._washuApplied=true;state.players[pi].chi=Math.min(state.players[pi].chi+300,99999);addLog(state,'Effect Script: Washu granted 300 Chi (once per turn).');}}
-function custom_kagatoNuke(state,pi){const p=state.players[pi],opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]){opp.void.push(opp.catalysts[i].cardId);opp.catalysts[i]=null;p.kills++;n++;}}addLog(state,`Effect Script: Kagato destroyed ${n} opponent Catalyst(s). +${n} Kill(s).`);checkWinConditions(state);}
+function custom_kagatoNuke(state,pi){const p=state.players[pi],opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]){sendDestroyedCatalystToVoid(state, 1 - pi, i);p.kills++;n++;}}addLog(state,`Effect Script: Kagato destroyed ${n} opponent Catalyst(s). +${n} Kill(s).`);checkWinConditions(state);}
 
 // CC1
 function custom_pipBattle(state,pi){const p=state.players[pi];const idx=p.hand.findIndex(id=>id===p.hand.find(id2=>cardNameHas(getCard(id2)||{},'pip')));if(idx>=0){const[d]=p.hand.splice(idx,1);p.void.push(d);}addLog(state,'Effect Script: Pip: discard during opponent\'s Battle Phase to (flavour — timing window effect).');}
@@ -7230,12 +7265,12 @@ function custom_prismBounce(state,pi){const opp=state.players[1-pi];const oz=opp
 
 // SS1
 function custom_noNeedFor(state,pi){for(const pl of state.players){const hand=[...pl.hand];pl.hand=[];pl.void.push(...hand);}for(const pl of state.players){for(let z=0;z<5;z++){if(pl.catalysts[z]){pl.rfg.push(pl.catalysts[z].cardId);pl.catalysts[z]=null;}}if(pl.fieldTrick){pl.rfg.push(pl.fieldTrick.cardId);pl.fieldTrick=null;}for(let z=0;z<5;z++){if(pl.tricks[z]){pl.rfg.push(pl.tricks[z].cardId);pl.tricks[z]=null;}}}addLog(state,'Effect Script: No Need For... — both players discarded hands, all field cards removed from game.');}
-function custom_selfDestruct(state,pi){const p=state.players[pi];const z=p.catalysts.findIndex(s=>s&&cardHasKind(getCard(s.cardId)||{},'Machine'));if(z<0){addLog(state,'Effect Script: Self Destruct needs a Machine-type Catalyst.');return;}const c=getCard(p.catalysts[z].cardId);p.rfg.push(p.catalysts[z].cardId);p.catalysts[z]=null;const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz>=0){opp.void.push(opp.catalysts[oz].cardId);opp.catalysts[oz]=null;p.kills++;addLog(state,`Effect Script: Self Destruct removed ${c?.name||'a Machine'} from game and destroyed 1 opponent Catalyst. +1 Kill.`);checkWinConditions(state);}else addLog(state,`Effect Script: Self Destruct removed ${c?.name||'a Machine'} but found no opponent Catalyst.`);}
+function custom_selfDestruct(state,pi){const p=state.players[pi];const z=p.catalysts.findIndex(s=>s&&cardHasKind(getCard(s.cardId)||{},'Machine'));if(z<0){addLog(state,'Effect Script: Self Destruct needs a Machine-type Catalyst.');return;}const c=getCard(p.catalysts[z].cardId);p.rfg.push(p.catalysts[z].cardId);p.catalysts[z]=null;const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz>=0){sendDestroyedCatalystToVoid(state, 1 - pi, oz);p.kills++;addLog(state,`Effect Script: Self Destruct removed ${c?.name||'a Machine'} from game and destroyed 1 opponent Catalyst. +1 Kill.`);checkWinConditions(state);}else addLog(state,`Effect Script: Self Destruct removed ${c?.name||'a Machine'} but found no opponent Catalyst.`);}
 function custom_archangelImmune(state,pi){const p=state.players[pi];if(p.chi<800){return;}p.chi-=800;const z=p.catalysts.findIndex(s=>s&&(cardNameHas(getCard(s.cardId)||{},'arch angel')||cardNameHas(getCard(s.cardId)||{},'archangel')));if(z>=0){p.catalysts[z]._archangelImmune=true;addLog(state,'Effect Script: Archangel paid 800 Chi — immune to effects this turn.');}}
 function custom_blitzCP(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'blitz gundam'));if(z>=0)state.players[pi].catalysts[z]._blitzCPDestroy=true;}
 function custom_shippoShifter(state,pi){const p=state.players[pi];if(p.chi<750){addLog(state,'Effect Script: Shippo the Shapeshifter needs 750 Chi.');return;}const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz<0){addLog(state,'Effect Script: Shippo — no opponent Catalyst to copy.');return;}p.chi-=750;const z=p.catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'shippo'));if(z<0)return;const tCard=getCard(opp.catalysts[oz].cardId);p.catalysts[z].atkMod=Number(tCard?.pr||0)-Number(getCard(p.catalysts[z].cardId)?.pr||0);p.catalysts[z].cpMod=Number(tCard?.cp||0)-Number(getCard(p.catalysts[z].cardId)?.cp||0);addLog(state,`Effect Script: Shippo paid 750 Chi and copied ${tCard?.name||'target'}'s stats.`);}
-function custom_miniBoomer(state,pi){const opp=state.players[1-pi];const damage=opp.hand.length*300;opp.chi=Math.max(0,opp.chi-damage);addLog(state,`Effect Script: Mini Boomer inflicted ${damage} Chi damage (300 x ${opp.hand.length} cards in opponent's hand).`);checkWinConditions(state);}
-function custom_hakudoushiGo(state,pi){const p=state.players[pi];const opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]){opp.void.push(opp.catalysts[i].cardId);opp.catalysts[i]=null;p.kills++;n++;}}addLog(state,`Effect Script: Hakudoushi (counters reached 3) destroyed ${n} opponent Catalyst(s). +${n} Kill(s).`);checkWinConditions(state);}
+function custom_miniBoomer(state,pi){const opp=state.players[1-pi];const damage=opp.hand.length*300;applyChiDamage(state, opp, damage);addLog(state,`Effect Script: Mini Boomer inflicted ${damage} Chi damage (300 x ${opp.hand.length} cards in opponent's hand).`);checkWinConditions(state);}
+function custom_hakudoushiGo(state,pi){const p=state.players[pi];const opp=state.players[1-pi];let n=0;for(let i=4;i>=0;i--){if(opp.catalysts[i]){sendDestroyedCatalystToVoid(state, 1 - pi, i);p.kills++;n++;}}addLog(state,`Effect Script: Hakudoushi (counters reached 3) destroyed ${n} opponent Catalyst(s). +${n} Kill(s).`);checkWinConditions(state);}
 
 // ─── PATCH 56 ACTIVATED DISPATCH EXTENSION ───────────────────────────────────
 const _p55dispatch = window.dispatchPatch55Activated;
@@ -7294,7 +7329,7 @@ function custom_zekeDiscardBurn(state, pi) {
   if (!p.hand.length) { addLog(state,'Effect Script: Zeke Yeager — no card to discard.'); return; }
   const i = Math.floor(Math.random()*p.hand.length);
   const[d]=p.hand.splice(i,1); p.void.push(d);
-  state.players[1-pi].chi = Math.max(0, state.players[1-pi].chi - 300);
+  applyChiDamage(state, state.players[1-pi], 300);
   addLog(state, `Effect Script: Zeke Yeager discarded ${getCard(d)?.name||'a card'}, inflicted 300 damage.`);
   checkWinConditions(state);
 }
@@ -7476,10 +7511,10 @@ function custom_fusionForced(state, pi) {
   let destroyed = 0;
   for (let z=0;z<5 && destroyed<2;z++) {
     if (opp.catalysts[z] && (getCard(opp.catalysts[z].cardId)?.kinds||[]).includes(targetKind[0])) {
-      opp.void.push(opp.catalysts[z].cardId); opp.catalysts[z]=null; state.players[pi].kills++; destroyed++;
+      sendDestroyedCatalystToVoid(state, 1 - pi, z); state.players[pi].kills++; destroyed++;
     }
   }
-  opp.chi = Math.max(0, opp.chi - 1000);
+  applyChiDamage(state, opp, 1000);
   addLog(state,`Effect Script: Fusion Dance Forced destroyed ${destroyed} ${targetKind[0]} Catalyst(s) and inflicted 1000 damage.`);
   checkWinConditions(state);
 }
@@ -7778,8 +7813,8 @@ function custom_legiaDestroy(state, pi) {
   const oz = opp.catalysts.findIndex(Boolean);
   if (oz<0) return;
   const pr = getEffectivePressure(state, 1-pi, oz);
-  opp.void.push(opp.catalysts[oz].cardId); opp.catalysts[oz]=null; p.kills++;
-  opp.chi = Math.max(0, opp.chi - Math.floor(pr/2));
+  sendDestroyedCatalystToVoid(state, 1 - pi, oz); p.kills++;
+  applyChiDamage(state, opp, Math.floor(pr/2));
   addLog(state,`Effect Script: Monarch Legia destroyed 1 Catalyst and inflicted ${Math.floor(pr/2)} damage.`);
   checkWinConditions(state);
 }
@@ -7791,7 +7826,7 @@ function custom_baranWipeSS(state, pi) {
   for (const pl of state.players)
     for (let z=4;z>=0;z--)
       if (pl.catalysts[z] && pl.catalysts[z]._specialSummoned) {
-        pl.void.push(pl.catalysts[z].cardId); pl.catalysts[z] = null;
+        sendDestroyedCatalystToVoid(state, state.players.indexOf(pl), z);
         if (pl !== p) p.kills++;
         n++;
       }
@@ -7852,7 +7887,7 @@ function custom_megaEnergyBomb(state, pi) {
   for (let i=0;i<2;i++) { const[d]=p.hand.splice(0,1); p.void.push(d); }
   const opp = state.players[1-pi];
   opp.void.push(...opp.hand); opp.hand = [];
-  opp.chi = Math.max(0, opp.chi - 3000);
+  applyChiDamage(state, opp, 3000);
   addLog(state,'Effect Script: Mega Energy Bomb emptied opponent\'s hand and dealt 3000 damage.');
   checkWinConditions(state);
 }
@@ -7937,7 +7972,7 @@ function custom_karasuCoin(state, pi) {
     const opp = state.players[1-pi];
     const oz = opp.catalysts.findIndex(Boolean);
     if (oz>=0) {
-      opp.void.push(opp.catalysts[oz].cardId); opp.catalysts[oz]=null; state.players[pi].kills++;
+      sendDestroyedCatalystToVoid(state, 1 - pi, oz); state.players[pi].kills++;
       addLog(state,'Effect Script: Karasu HEADS — destroyed 1 Catalyst.');
       checkWinConditions(state);
     }
@@ -7955,7 +7990,7 @@ function custom_karasuCoin(state, pi) {
 function custom_negateAttackBurn(state, pi) {
   if (state.currentAttack) {
     state.currentAttack.negated = true;
-    state.players[1-pi].chi = Math.max(0, state.players[1-pi].chi - 500);
+    applyChiDamage(state, state.players[1-pi], 500);
     addLog(state,'Effect Script: Thing negated the attack and inflicted 500 damage.');
     checkWinConditions(state);
   }
@@ -8017,7 +8052,7 @@ function custom_azaChobeBurn(state, pi) {
   const p = state.players[pi];
   const hasChobei = p.catalysts.some(s=>s && cardNameHas(getCard(s.cardId)||{},'chobei'));
   if (!hasChobei) return;
-  state.players[1-pi].chi = Math.max(0, state.players[1-pi].chi - 300);
+  applyChiDamage(state, state.players[1-pi], 300);
   addLog(state,'Effect Script: Aza Chobe inflicted 300 damage.');
   checkWinConditions(state);
 }
@@ -8339,6 +8374,7 @@ function spawnToken(state, playerIdx, tokenName, pr, cp, opts) {
     extraAttackThisTurn: 0, cannotAttackThisTurn: false,
     isToken: true, tokenName, tokenPR: pr, tokenCP: cp
   }, opts || {});
+  recordDuelCue(state, 'spawn', playerIdx, {zone});
   return true;
 }
 
@@ -8550,7 +8586,7 @@ function p55_quentSummon(state, playerIdx, zoneIdx) {
     if (emptyZone >= 0) {
       const blueId = p.hand.splice(blueIdx, 1)[0];
       p.catalysts[emptyZone] = { cardId:blueId, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
-      registerSpecialSummon(state, playerIdx, 'Quent Yaiden');
+      registerSpecialSummon(state, playerIdx, 'Quent Yaiden', emptyZone);
       addLog(state, `Effect Script: Quent Yaiden Special Spawned ${getCard(blueId)?.name || 'Blue - Wolf Mode'} from hand.`);
     }
   }
@@ -8593,7 +8629,7 @@ function p55_mayFlip(state, playerIdx, zoneIdx) {
     const emptyZone = getFirstEmptyCatalystZone(state, playerIdx);
     if (emptyZone >= 0) {
       p.catalysts[emptyZone] = { cardId:jId, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
-      registerSpecialSummon(state, playerIdx, 'May (flip)');
+      registerSpecialSummon(state, playerIdx, 'May (flip)', emptyZone);
       addLog(state, `Effect Script: May's flip spawned Johnny from hand.`);
     }
   } else {
@@ -8643,7 +8679,7 @@ function p55_jamFlip(state, playerIdx, zoneIdx) {
   const p = state.players[playerIdx];
   const heads = Math.random() < 0.5;
   if (heads) { p.chi += 2000; addLog(state, 'Effect Script: Jam Kuradoberi (heads) — gained 2000 Chi.'); }
-  else { p.chi = Math.max(0, p.chi - 2000); addLog(state, 'Effect Script: Jam Kuradoberi (tails) — lost 2000 Chi.'); }
+  else { applyChiDamage(state, p, 2000); addLog(state, 'Effect Script: Jam Kuradoberi (tails) — lost 2000 Chi.'); }
 }
 
 function p55_johnnyCoin(state, playerIdx, zoneIdx) {
@@ -9028,10 +9064,10 @@ function p55_sailorMarsNuke(state, playerIdx, zoneIdx) {
   const p = state.players[playerIdx];
   const sacrificeZ = p.catalysts.findIndex((s, i) => i !== zoneIdx && s);
   if (sacrificeZ < 0) return { ok:false, msg:'No Catalyst to tribute.' };
-  runOnSelfDestroyed(state, playerIdx, p.catalysts[sacrificeZ].cardId, { reason:'Sailor Mars' });
+  runOnSelfDestroyed(state, playerIdx, p.catalysts[sacrificeZ].cardId, { reason:'Sailor Mars tribute' });
   p.void.push(p.catalysts[sacrificeZ].cardId);
   p.catalysts[sacrificeZ] = null;
-  for (let pl = 0; pl < 2; pl++) { state.players[pl].chi = Math.max(0, state.players[pl].chi - 1000); }
+  for (let pl = 0; pl < 2; pl++) { applyChiDamage(state, state.players[pl], 1000); }
   addLog(state, 'Effect Script: Sailor Mars — tributed a Catalyst to deal 1000 damage to both players.');
   markEffectUsed(state, playerIdx, slot.cardId, 'marsNuke');
   checkWinConditions(state);

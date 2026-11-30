@@ -37,6 +37,19 @@
   let choice;
   let duelStartRevision = 0;
   let actionError = '';
+  const duelCues = window.CTF_DUEL_CUES?.attach(duelPage, cue => {
+    const own = cue.seat === view.seat;
+    const panel = byId(own ? 'friend-duel-board' : 'friend-duel-opponent');
+    const score = panel.querySelector('.playmat-score');
+    if (cue.type === 'spawn' || cue.type === 'destroy') {
+      return [panel.querySelectorAll('.catalyst-zone')[cue.zone] ?? panel.querySelector('.playmat-void')];
+    }
+    if (cue.type === 'capture') return [score, panel.querySelector('.playmat-box')];
+    if (cue.type === 'extraction') {
+      return [score, byId('friend-duel-rfg').querySelectorAll('.playmat-rfg')[own ? 0 : 1]];
+    }
+    return [score];
+  });
 
   const element = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -132,13 +145,17 @@
 
   function acceptView(next) {
     if (!next || view && next.revision < view.revision) return;
-    if (!view || view.result && !next.result) duelStartRevision = next.revision;
+    if (!view || view.result && !next.result) {
+      duelStartRevision = next.revision;
+      duelCues?.reset();
+    }
     if (!view || next.revision > view.revision) actionError = '';
     if (choiceDialog.open && view && next.revision > view.revision) choiceDialog.close();
     view = next;
     duelPage.hidden = false;
     lobby.style.display = 'none';
     render();
+    duelCues?.update(next.duelCues, next.players);
   }
 
   async function poll(seat) {
@@ -596,6 +613,7 @@
     } catch { byId('create-status').textContent = 'Copy the invitation link shown with the room code.'; }
   });
   function returnToLobby(){
+    duelCues?.reset();
     room = null;
     view = null;
     connected = false;

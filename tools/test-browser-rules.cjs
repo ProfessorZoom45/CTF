@@ -36,6 +36,44 @@ test('empty deck continues without loss',`const s=fresh();s.players[0].deck=[];a
 test('seven canonical phases',`assert.equal(PHASES.join(','),'turnStart,draw,ignition,action,battle,resolution,end');`);
 test('manual draw once per phase',`const s=phase(fresh(),'draw');assert.equal(handleDrawPhaseClick(s).ok,true);assert.equal(handleDrawPhaseClick(s).ok,false);assert.equal(s.players[0].hand.length,6);`);
 test('normal spawn only on own Action Phase',`const s=fresh();assert.equal(normalSummon(s,0,0,0,'atk',[]).ok,false);phase(s,'action');assert.equal(normalSummon(s,1,0,0,'atk',[]).ok,false);assert.equal(normalSummon(s,0,0,0,'atk',[]).ok,true);assert.equal(normalSummon(s,0,0,1,'atk',[]).ok,false);`);
+test('duel cues record resolved Normal and Special Spawns',`
+ const s=phase(fresh(),'action');
+ assert(!normalSummon(s,1,0,0,'atk',[]).ok);
+ assert.equal(s.duelCues,undefined);
+ assert(normalSummon(s,0,0,1,'atk',[]).ok);
+ assert(specialSummonToZone(s,0,'qa-low',3,'QA').ok);
+ assert.equal(JSON.stringify(s.duelCues),JSON.stringify([
+  {sequence:1,type:'spawn',seat:0,zone:1},
+  {sequence:2,type:'spawn',seat:0,zone:3}
+ ]));
+`);
+test('duel cues wait for the Chain and show actual Chi loss and the destroyed zone',`
+ const s=phase(fresh(),'battle');
+ s.players[0].catalysts[0]=slot('qa-mid');
+ s.players[1].catalysts[2]=slot('qa-low');
+ s.players[1].chi=400;
+ assert(declareAttack(s,0,0,1,2).ok);
+ assert.equal(s.duelCues,undefined);
+ assert(passChain(s,1).ok);
+ assert.equal(s.duelCues,undefined);
+ assert(passChain(s,0).ok);
+ assert.equal(s.players[0].kills,1);
+ assert.equal(s.players[1].chi,0);
+ const damage=s.duelCues.find(cue=>cue.type==='damage');
+ const destroyed=s.duelCues.find(cue=>cue.type==='destroy');
+ assert.equal(damage.seat,1);
+ assert.equal(damage.amount,400);
+ assert.equal(destroyed.seat,1);
+ assert.equal(destroyed.zone,2);
+ assert.equal(s.duelCues.length,2);
+`);
+test('duel cue history is bounded and keeps its sequence',`
+ const s=fresh();
+ for(let i=0;i<40;i++) applyChiDamage(s,s.players[0],1);
+ assert.equal(s.duelCues.length,32);
+ assert.equal(s.duelCues[0].sequence,9);
+ assert.equal(s.duelCues.at(-1).sequence,40);
+`);
 test('Tricks cannot occupy outer Libra Zones',`const s=phase(fresh(),'action');s.players[0].hand=['qa-trick'];assert.equal(setTrick(s,0,0,0).ok,false);assert.equal(s.players[0].hand.length,1);assert.equal(setTrick(s,0,0,1).ok,true);`);
 test('set Rapier requires a later Action Phase and keeps its chosen attachment across turns',`
  let s=phase(fresh(),'action');
@@ -338,6 +376,7 @@ test('Capture followed by Extraction places the target in its owner’s RFG',`
  assert.equal(s.players[0].void[0],'qa-mid');
  assert.equal(s.players[0].box.length,0);
  assert.equal(s.players[0].boxOwners.length,0);
+ assert.equal(s.duelCues,undefined);
 `);
 test('Rescue returns the captured Catalyst to its owner’s shuffled deck',`
  const s=phase(fresh(),'end');

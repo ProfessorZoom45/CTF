@@ -55,6 +55,18 @@ if ('serviceWorker' in navigator) { window.addEventListener('load', ()=> navigat
 
 const $ = id => document.getElementById(id);
 const displayCardName = card => card?.displayName || card?.name || 'Unknown';
+const localDuelCues = window.CTF_DUEL_CUES?.attach(document.getElementById('game'), cue => {
+  const side = cue.seat === myPlayer ? 'my' : 'opp';
+  const other = side === 'my' ? 'opp' : 'my';
+  if (cue.type === 'spawn' || cue.type === 'destroy') {
+    const seat = side === 'my' ? 'me' : 'opp';
+    const zone = document.querySelector(`.zone[data-p="${seat}"][data-type="cat"][data-z="${cue.zone}"]`);
+    return [zone ?? $(side + '-void-c')?.closest('.playmat-slot')];
+  }
+  if (cue.type === 'capture') return [$(side + '-captures'), $(side + '-box-c')?.closest('.playmat-slot')];
+  if (cue.type === 'extraction') return [$(side + '-extractions'), $(other + '-rfg-c')?.closest('.playmat-slot')];
+  return [$(side + (cue.type === 'damage' ? '-chi' : '-kills'))];
+});
 const escapePlayHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[char]);
@@ -1167,6 +1179,7 @@ function startGame() {
 }
 
 function initGame(p1Deck, p2Deck) {
+  localDuelCues?.reset();
   walkthroughReview = null;
   localDuelWindowMatch += 1;
   localChainWasOpen = false;
@@ -2540,6 +2553,7 @@ function renderAll() {
 
   // Field zones
   renderFieldZones(me, opp);
+  localDuelCues?.update(GS.duelCues, GS.players);
 
   // Actions
   renderActions(isMyTurn);

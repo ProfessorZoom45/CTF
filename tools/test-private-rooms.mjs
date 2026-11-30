@@ -34,6 +34,7 @@ const fixture = {
   phaseName:'battle', activePlayer:0, turn:2, waitingForResponse:true, currentResponder:1,
   players:[fixturePlayer('alpha-secret'),fixturePlayer('beta-secret')],
   log:[{msg:'beta-secret-hand'}],
+  duelCues:[{sequence:1, type:'spawn', seat:1, zone:2, privateName:'beta-secret-card'}],
   chain:[{cardId:'beta-secret-card'}],
   pendingAction:{manual:{cardId:'beta-secret-card'}},
   deckMeta:{p2:{main:['beta-secret-deck']}}
@@ -45,6 +46,7 @@ for (const [seat, own, other] of [[0,'alpha-secret','beta-secret'],[1,'beta-secr
   assert(!serialized.includes(own + '-deck'));
   assert(!serialized.includes(other));
   assert.equal(view.players[1-seat].handCount,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(view.duelCues)),[{sequence:1,type:'spawn',seat:1,zone:2}]);
   assert.equal(view.players[1-seat].catalysts[0].faceDown,true);
 }
 fixture.players[1].catalysts[0].faceDown = false;
