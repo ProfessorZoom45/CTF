@@ -6565,6 +6565,7 @@ function endPhaseAction(state, playerIdx, action, sacrificeZone, targetIdx) {
     p.deck.push(rescued);
     p.deck = shuffle(p.deck);
     const resCard = getCard(rescued);
+    recordDuelCue(state, 'rescue', playerIdx);
     addLog(state, `P${playerIdx+1} Rescued ${resCard ? resCard.name : 'a Catalyst'} from opponent's Box → Deck (shuffled).`);
   } else if (action === 'destroyTrick') {
     const tp = state.players[targetIdx.player];
@@ -6579,6 +6580,7 @@ function endPhaseAction(state, playerIdx, action, sacrificeZone, targetIdx) {
     }
     tp.void.push(destroyed.cardId);
     const tCard = getCard(destroyed.cardId);
+    recordDuelCue(state, 'destroyTrick', playerIdx, {targetSeat:targetIdx.player, zone:targetIdx.kind === 'field' ? -1 : targetIdx.zone});
     addLog(state, `P${playerIdx+1} destroyed ${tCard ? tCard.name : 'a Trick card'} (P${targetIdx.player+1} ${targetIdx.kind === 'field' ? 'Field Trick' : 'zone ' + targetIdx.zone}).`);
   }
 

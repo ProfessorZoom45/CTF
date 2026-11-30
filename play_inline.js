@@ -58,6 +58,13 @@ const displayCardName = card => card?.displayName || card?.name || 'Unknown';
 const localDuelCues = window.CTF_DUEL_CUES?.attach(document.getElementById('game'), cue => {
   const side = cue.seat === myPlayer ? 'my' : 'opp';
   const other = side === 'my' ? 'opp' : 'my';
+  if (cue.type === 'turn') return [$(side + '-num')?.parentElement];
+  if (cue.type === 'rescue') return [$(side + '-deck-c')?.closest('.playmat-slot'), $(other + '-box-c')?.closest('.playmat-slot')];
+  if (cue.type === 'destroyTrick') {
+    const target = cue.targetSeat === myPlayer ? 'my' : 'opp';
+    if (cue.zone === -1) return [$(target + '-field-slot')];
+    return [document.querySelector(`.zone[data-p="${target === 'my' ? 'me' : 'opp'}"][data-type="trick"][data-z="${cue.zone}"]`)];
+  }
   if (cue.type === 'spawn' || cue.type === 'destroy') {
     const seat = side === 'my' ? 'me' : 'opp';
     const zone = document.querySelector(`.zone[data-p="${seat}"][data-type="cat"][data-z="${cue.zone}"]`);
@@ -1856,9 +1863,18 @@ function promptBoxTarget(action, sacrificeZone) {
 
 function promptDestroyTrickTarget(sacrificeZone) {
   const targets = [];
+  const trickName = (slot, player) => shouldHidePrivateFaceDown(player, slot)
+    ? 'Face-down card' : getCard(slot.cardId)?.name || 'Trick';
   GS.players.forEach((pl, player) => {
-    if (pl.fieldTrick) { const c = getCard(pl.fieldTrick.cardId); targets.push({ payload: { player, kind: 'field' }, label: `P${player + 1} Field — ${c ? c.name : 'Unknown Field Trick'}`, meta: 'Field Trick' }); }
-    pl.tricks.forEach((slot, zone) => { if (slot) { const c = getCard(slot.cardId); targets.push({ payload: { player, kind: 'trick', zone }, label: `P${player + 1} Trick ${zone + 1} — ${c ? c.name : 'Face-down / Unknown'}`, meta: slot.faceDown ? 'Set Trick' : (c ? c.cardType : 'Trick') }); } });
+    if (pl.fieldTrick) targets.push({
+      payload: {player, kind:'field'}, label:`P${player + 1} Field — ${trickName(pl.fieldTrick, player)}`, meta:'Field Trick'
+    });
+    pl.tricks.forEach((slot, zone) => {
+      if (slot) targets.push({
+        payload:{player, kind:'trick', zone}, label:`P${player + 1} Trick ${zone + 1} — ${trickName(slot, player)}`,
+        meta:slot.faceDown ? 'Set Trick' : 'Trick'
+      });
+    });
   });
   if (!targets.length) return showToast('No Trick cards are on the field.');
   openChoiceModal(
@@ -2186,13 +2202,12 @@ function getLegalActionsList() {
     return items;
   }
   if (GS.phaseName === 'end') {
-    const eligible = getEligibleCatalysts(GS, myPlayer);
-    items.push({ label: 'END TURN', tone: 'warn' });
-    const canExtract = eligible.length && getEligibleBoxTargets(GS, myPlayer, 'extraction').length;
-    const canRescue = eligible.length && getEligibleBoxTargets(GS, myPlayer, 'rescue').length;
-    items.push({ label: canExtract ? 'Extraction' : 'Extraction locked', tone: canExtract ? '' : 'blocked' });
-    items.push({ label: canRescue ? 'Rescue' : 'Rescue locked', tone: canRescue ? '' : 'blocked' });
-    items.push({ label: eligible.length ? 'Destroy Trick' : 'Destroy Trick locked', tone: eligible.length ? '' : 'blocked' });
+    if (GS.pendingDiscard) return [{label:'Discard to seven', tone:'warn'}];
+    const choices = getLocalEndPhaseChoices();
+    items.push({label:'END TURN', tone:'warn'});
+    for (const [action, label] of [['extraction','Extraction'], ['rescue','Rescue'], ['destroyTrick','Destroy Trick']]) {
+      items.push({label:choices[action] ? label : label + ' locked', tone:choices[action] ? '' : 'blocked'});
+    }
     return items;
   }
   return [{ label: 'Continue phase', tone: '' }];
@@ -2297,6 +2312,16 @@ function getCatalystPositionActions() {
   });
 }
 
+function getLocalEndPhaseChoices() {
+  const canPay = getEligibleCatalysts(GS, myPlayer).length > 0;
+  return {
+    canPay,
+    extraction:canPay && getEligibleBoxTargets(GS, myPlayer, 'extraction').length > 0,
+    rescue:canPay && getEligibleBoxTargets(GS, myPlayer, 'rescue').length > 0,
+    destroyTrick:canPay && GS.players.some(player => player.fieldTrick || player.tricks.some(Boolean))
+  };
+}
+
 function getLocalNextStep() {
   const phase = GS.phaseName;
   const player = GS.players[myPlayer];
@@ -2388,10 +2413,19 @@ function getLocalNextStep() {
       guide.actions.push(...getCatalystPositionActions());
       guide.actions.push(advance('Continue to End'));
       break;
-    case 'end':
+    case 'end': {
+      const choices = getLocalEndPhaseChoices();
+      const actions = [['extraction','Extraction'], ['rescue','Rescue'], ['destroyTrick','Destroy Trick']];
+      guide.title = 'Next Step · End Phase';
       guide.actions = [{label:'End My Turn', run:() => doEndPhase('endTurn'), primary:true}];
-      if (getEligibleCatalysts(GS, myPlayer).length) guide.actions.push({label:'Choose an End Phase Action', run:openEndPhaseModal});
+      for (const [action, label] of actions) {
+        if (choices[action]) guide.actions.push({label, run:() => doEndPhase(action)});
+      }
+      guide.copy = guide.actions.length > 1
+        ? 'Choose one action by sacrificing a Catalyst you own and control, or end your turn for free.'
+        : 'End your turn for free. If you hold more than seven cards, discard down to seven first.';
       break;
+    }
   }
   return guide;
 }
@@ -2489,6 +2523,12 @@ function renderAll() {
   try { if (isVsAIMode && typeof vsAITick === 'function') setTimeout(vsAITick, 0); } catch (e) {}
 
   // Chi & scores
+  $('my-num').textContent = myPlayer + 1;
+  $('opp-num').textContent = 2 - myPlayer;
+  if (GS.deckMeta) {
+    $('my-deck-name').textContent = GS.deckMeta[myPlayer === 0 ? 'p1' : 'p2'].name;
+    $('opp-deck-name').textContent = GS.deckMeta[myPlayer === 0 ? 'p2' : 'p1'].name;
+  }
   $('my-chi').textContent = me.chi.toLocaleString();
   $('opp-chi').textContent = opp.chi.toLocaleString();
   $('my-kills').textContent = me.kills;
@@ -2553,7 +2593,12 @@ function renderAll() {
 
   // Field zones
   renderFieldZones(me, opp);
-  localDuelCues?.update(GS.duelCues, GS.players);
+  localDuelCues?.update(GS.duelCues, GS.players, {
+    turn:GS.turn, activeSeat:GS.activePlayer, phase:GS.phaseName,
+    discardCount:GS.pendingDiscard?.remaining ?? 0, finished:GS.gameOver, canChoose:isMyTurn,
+    turnLabel:isHotSeatMode || isSandboxMode ? `Player ${GS.activePlayer + 1}’s Turn`
+      : isMyTurn ? 'Your Turn' : isVsAIMode ? 'CPU Turn' : 'Opponent’s Turn'
+  });
 
   // Actions
   renderActions(isMyTurn);
@@ -2723,18 +2768,10 @@ function renderFieldCard(card, slot, isOpp, mini = false, playerIdx = null, zone
 function openEndPhaseModal(){
   const modal = document.getElementById('end-phase-modal');
   if (!modal) return;
-  // Compute disabled states the same way the inline panel does
-  try {
-    const eligible = (typeof getEligibleCatalysts === 'function') ? getEligibleCatalysts(GS, myPlayer) : [];
-    const meBox  = getEligibleBoxTargets(GS, myPlayer, 'extraction').length;
-    const oppBox = getEligibleBoxTargets(GS, myPlayer, 'rescue').length;
-    const extractLocked = (eligible.length === 0) || (meBox === 0);
-    const rescueLocked  = (eligible.length === 0) || (oppBox === 0);
-    const destroyLocked = (eligible.length === 0);
-    const mx = document.getElementById('epm-extract');  if (mx) mx.disabled = extractLocked;
-    const mr = document.getElementById('epm-rescue');   if (mr) mr.disabled = rescueLocked;
-    const md = document.getElementById('epm-destroy');  if (md) md.disabled = destroyLocked;
-  } catch (e) { /* non-fatal */ }
+  const choices = getLocalEndPhaseChoices();
+  $('epm-extract').disabled = !choices.extraction;
+  $('epm-rescue').disabled = !choices.rescue;
+  $('epm-destroy').disabled = !choices.destroyTrick;
   modal.classList.add('show');
   modal.setAttribute('aria-hidden','false');
 }
@@ -2801,6 +2838,11 @@ function renderActions(isMyTurn) {
     return;
   }
   if (!isMyTurn) { panel.innerHTML = html + '<div style="color:var(--ash);font-size:.75rem">Opponent\'s turn...</div>'; return; }
+
+  if (GS.pendingDiscard) {
+    panel.textContent = 'Choose cards from your hand to discard down to seven.';
+    return;
+  }
 
   const phase = GS.phaseName;
 
@@ -2893,17 +2935,15 @@ function renderActions(isMyTurn) {
     $('actions-panel').style.display = 'none';
     epPanel.style.display = '';
     if (!window.CTF_DUEL_WINDOWS) openEndPhaseModal();
-    const eligible = getEligibleCatalysts(GS, myPlayer);
-    const extractLocked = eligible.length === 0 || getEligibleBoxTargets(GS, myPlayer, 'extraction').length === 0;
-    const rescueLocked = eligible.length === 0 || getEligibleBoxTargets(GS, myPlayer, 'rescue').length === 0;
-    const destroyLocked = eligible.length === 0;
-    $('ep-extract').disabled = extractLocked;
-    $('ep-rescue').disabled = rescueLocked;
-    $('ep-destroy').disabled = destroyLocked;
+    const choices = getLocalEndPhaseChoices();
+    $('ep-extract').disabled = !choices.extraction;
+    $('ep-rescue').disabled = !choices.rescue;
+    $('ep-destroy').disabled = !choices.destroyTrick;
     const reasons = [];
-    if (!eligible.length) reasons.push('No eligible Catalyst remains on your field, so Extraction, Rescue, and Destroy Trick are locked.');
-    if (eligible.length && extractLocked) reasons.push('Your Box needs an eligible opponent-owned Catalyst for Extraction.');
-    if (eligible.length && rescueLocked) reasons.push('The opponent’s Box needs an eligible Catalyst you own for Rescue.');
+    if (!choices.canPay) reasons.push('Sacrificial actions require a Catalyst you own and control.');
+    if (choices.canPay && !choices.extraction) reasons.push('Your Box needs an eligible opponent-owned Catalyst for Extraction.');
+    if (choices.canPay && !choices.rescue) reasons.push('The opponent’s Box needs an eligible Catalyst you own for Rescue.');
+    if (choices.canPay && !choices.destroyTrick) reasons.push('There is no Trick on the field to destroy.');
     reasons.push('END TURN is always available and costs nothing.');
     $('end-phase-note').textContent = reasons.join(' ');
     return;

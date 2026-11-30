@@ -25,12 +25,51 @@
   animation: duel-cue-enter 180ms ease-out both;
 }
 
+.duel-cue-flow {
+  display: flex;
+  justify-content: center;
+}
+
+.duel-cue-banner {
+  display: grid;
+  gap: .12rem;
+  max-width: min(23rem, calc(100vw - 1rem));
+  margin: 0 .5rem .3rem;
+  border-block: 1px solid var(--cue-accent);
+  border-radius: .4rem;
+  background: linear-gradient(90deg, #171211, #2a2018 50%, #171211);
+  box-shadow: 0 0 .9rem #000a;
+  padding: .35rem clamp(.8rem, 4vw, 2.4rem);
+  text-align: center;
+  animation: duel-cue-enter 180ms ease-out both;
+}
+
+.duel-cue-banner strong {
+  color: var(--cue-accent);
+  font: 700 clamp(.86rem, 3vw, 1.15rem)/1.2 system-ui, sans-serif;
+}
+
+.duel-cue-banner span {
+  color: #fff0dd;
+  font: 500 clamp(.66rem, 2vw, .79rem)/1.2 system-ui, sans-serif;
+}
+
+.duel-cue-active-seat {
+  text-decoration: underline 2px #ffd374;
+  text-underline-offset: .24em;
+}
+
 [data-duel-cue="damage"] { --cue-accent: #ff8275; }
 [data-duel-cue="spawn"] { --cue-accent: #a5e99d; }
 [data-duel-cue="destroy"] { --cue-accent: #ff9b57; }
 [data-duel-cue="kill"] { --cue-accent: #ffd374; }
 [data-duel-cue="extraction"] { --cue-accent: #e2b1ff; }
 [data-duel-cue="capture"] { --cue-accent: #9cdbff; }
+[data-duel-cue="turn"] { --cue-accent: #ffd374; }
+[data-duel-cue="end"] { --cue-accent: #fcb784; }
+[data-duel-cue="handLimit"] { --cue-accent: #ffe2a1; }
+[data-duel-cue="rescue"] { --cue-accent: #8fe4cc; }
+[data-duel-cue="destroyTrick"] { --cue-accent: #fdb796; }
 
 [data-duel-cue].duel-cue-highlight {
   box-shadow: 0 0 0 2px var(--cue-accent), 0 0 .65rem var(--cue-accent);
@@ -57,5 +96,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .duel-cue-chip, [data-duel-cue].duel-cue-highlight { animation: none; }
+  .duel-cue-chip, .duel-cue-banner, [data-duel-cue].duel-cue-highlight { animation: none; }
 }

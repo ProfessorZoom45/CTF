@@ -41,6 +41,15 @@
     const own = cue.seat === view.seat;
     const panel = byId(own ? 'friend-duel-board' : 'friend-duel-opponent');
     const score = panel.querySelector('.playmat-score');
+    if (cue.type === 'turn') return [panel.querySelector('h2')];
+    if (cue.type === 'rescue') {
+      const other = byId(own ? 'friend-duel-opponent' : 'friend-duel-board');
+      return [panel.querySelector('.playmat-deck'), other.querySelector('.playmat-box')];
+    }
+    if (cue.type === 'destroyTrick') {
+      const target = byId(cue.targetSeat === view.seat ? 'friend-duel-board' : 'friend-duel-opponent');
+      return [cue.zone === -1 ? target.querySelector('.playmat-field') : target.querySelectorAll('.trick-zone')[cue.zone]];
+    }
     if (cue.type === 'spawn' || cue.type === 'destroy') {
       return [panel.querySelectorAll('.catalyst-zone')[cue.zone] ?? panel.querySelector('.playmat-void')];
     }
@@ -155,7 +164,12 @@
     duelPage.hidden = false;
     lobby.style.display = 'none';
     render();
-    duelCues?.update(next.duelCues, next.players);
+    duelCues?.update(next.duelCues, next.players, {
+      turn:next.turn, activeSeat:next.activeSeat, phase:next.phase, finished:!!next.result,
+      discardCount:next.discardRemaining ?? (next.pendingDiscard ? next.players[next.seat].handCount - 7 : 0),
+      canChoose:next.activeSeat === next.seat,
+      turnLabel:next.activeSeat === next.seat ? 'Your Turn' : 'Opponent’s Turn'
+    });
   }
 
   async function poll(seat) {
@@ -455,7 +469,14 @@
     if (inChain) copy = view.choices.counters.length
       ? 'You have response priority. Play a legal Trick or pass.'
       : 'You have response priority. Pass to continue the Chain.';
-    else if (view.pendingDiscard) copy = 'Choose a card to discard. Repeat until you have seven cards in hand.';
+    else if (view.pendingDiscard) {
+      const count = view.discardRemaining ?? view.players[view.seat].handCount - 7;
+      copy = `Choose ${count} ${count === 1 ? 'card' : 'cards'} to discard. Your turn ends when you have seven.`;
+    } else if (view.phase === 'end') {
+      copy = actions.length > 1
+        ? 'Choose one action by sacrificing a Catalyst you own and control, or end your turn for free.'
+        : 'End your turn for free. If you hold more than seven cards, discard down to seven first.';
+    }
     const title = inChain ? 'Chain response' : `Next step · ${view.pendingDiscard ? 'Hand limit' : phase?.[1] || 'Your turn'}`;
     windows.update(inChain ? 'chain' : 'next',{key,title,copy:actionError || copy,actions,show:true});
   }

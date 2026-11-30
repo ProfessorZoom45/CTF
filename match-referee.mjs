@@ -59,11 +59,12 @@ export function viewForSeat(state, seat, revision, events, rules) {
     prioritySeat:state.waitingForResponse ? state.currentResponder : state.activePlayer,
     waitingForResponse:state.waitingForResponse,
     pendingDiscard:state.pendingDiscard?.playerIdx === seat,
+    discardRemaining:state.pendingDiscard?.remaining ?? 0,
     drawResolved:!!state.players[seat]._drawPhaseResolved,
     skippedBattle:!!state._p1BattleSkipPending,
     result:state.gameOver ? { winner:state.winner, reason:state.winReason || 'Duel ended' } : null,
     events:events.map(({ revision, seat, action, phase }) => ({ revision, seat, action, phase })),
-    duelCues: (state.duelCues ?? []).map(({sequence, type, seat, zone, amount}) => ({sequence, type, seat, zone, amount})),
+    duelCues: (state.duelCues ?? []).map(({sequence, type, seat, zone, amount, targetSeat}) => ({sequence, type, seat, zone, amount, targetSeat})),
     players:state.players.map((player, index) => ({
       chi:player.chi,
       kills:player.kills,

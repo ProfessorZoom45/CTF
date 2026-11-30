@@ -387,6 +387,17 @@ test('Rescue returns the captured Catalyst to its owner’s shuffled deck',`
  assert(s.players[0].deck.includes('qa-low'));
  assert(!s.players[0].hand.includes('qa-low'));
  assert.equal(s.players[1].box.length,0);
+ assert.equal(JSON.stringify(s.duelCues),JSON.stringify([{sequence:1,type:'rescue',seat:0}]));
+`);
+test('End Phase Trick feedback records affected zone without exposing the card name',`
+ const s=phase(fresh(),'end');
+ s.players[0].catalysts[0]=slot('qa-mid');
+ assert(!endPhaseAction(s,0,'destroyTrick',0,{player:1,zone:2}).ok);
+ assert.equal(s.duelCues,undefined);
+ s.players[1].tricks[2]={cardId:'qa-trick',faceDown:true};
+ assert(endPhaseAction(s,0,'destroyTrick',0,{player:1,zone:2}).ok);
+ assert.equal(s.players[1].void[0],'qa-trick');
+ assert.equal(JSON.stringify(s.duelCues),JSON.stringify([{sequence:1,type:'destroyTrick',seat:0,targetSeat:1,zone:2}]));
 `);
 test('an opponent-owned Catalyst under your control cannot pay for Extraction',`
  const s=phase(fresh(),'action');
