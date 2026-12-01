@@ -1,0 +1,49 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		trusted_proxies static {$CTF_TRUSTED_PROXY_CIDRS}
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+(accounts_backend) {
+	reverse_proxy 127.0.0.1:8788 {
+		header_up Host {$CTF_ACCOUNTS_HOST}
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+:{$PORT} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+	}
+
+	handle /api/accounts/health {
+		import accounts_backend
+	}
+
+	@canonical_host host {$CTF_ACCOUNTS_HOST}
+	handle @canonical_host {
+		@accounts path /account /account/* /api/profile /api/site-status
+		handle @accounts {
+			import accounts_backend
+		}
+		handle {
+			root * "{$CTF_SITE_ROOT}"
+			header /service-worker.js Cache-Control "no-cache"
+			file_server
+		}
+	}
+
+	handle {
+		respond 421
+	}
+}
