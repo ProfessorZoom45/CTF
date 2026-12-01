@@ -19,6 +19,13 @@
       futureStack: ['Node/Express','PostgreSQL','WebRTC friend matches']
     },
     game: {
+      trickRow: [
+        {label:'Libra Zone 1', shortLabel:'L1', libra:true},
+        {label:'Trick Zone 1', shortLabel:'T1', libra:false},
+        {label:'Trick Zone 2', shortLabel:'T2', libra:false},
+        {label:'Trick Zone 3', shortLabel:'T3', libra:false},
+        {label:'Libra Zone 2', shortLabel:'L2', libra:true}
+      ],
       startingChi: 10000,
       startingHand: 5,
       handLimit: 7,
@@ -75,7 +82,7 @@
         treatedAsTricksWhileInZone: true,
         cannotBeEndPhaseSacrifice: true,
         destroyedScaleDoesNotRemoveExistingSummons: true,
-        summary: 'Place Normal Catalysts in the two outermost Libra Zones. Their Ranks become your Scales. You may Libra Spawn up to 5 Catalysts whose Ranks are strictly between those Scales. The whole Libra Spawn counts as exactly 1 Special Spawn and causes exactly 1 Shotgun draw total.'
+        summary: 'Each Libra Zone holds one Trick or one Normal Catalyst as a Scale. To Libra Spawn, use Normal Catalysts in both Libra Zones. Their Ranks become your Scales. You may Libra Spawn up to 5 Catalysts whose Ranks are strictly between those Scales. The whole Libra Spawn counts as exactly 1 Special Spawn and causes exactly 1 Shotgun draw total.'
       },
       assertions: {
         sideDeckOptionalRange: '0–15',

@@ -279,19 +279,32 @@
     return card;
   }
 
-  function cardTile(type, name, shortName, label) {
+  const trickRow = window.CTF_CONFIG.game.trickRow;
+
+  function cardTile(type, name, shortName, label, showMarker = false) {
     const node = element('div', undefined, `playmat-slot ${type}`);
     node.setAttribute('role', 'group');
     node.setAttribute('aria-label', label);
     const empty = zoneLabel(name, shortName);
+    if (showMarker) node.title = label;
     node.append(empty);
     let lastCardKey = '';
     return {node, update(slot) {
       node.classList.toggle('is-occupied', !!slot);
-      const key = slot ? JSON.stringify([slot.cardId, slot.faceDown, slot.position, slot.pressure, slot.counterPressure]) : '';
+      const key = slot ? JSON.stringify([slot.cardId, slot.faceDown, slot.position, slot.pressure, slot.counterPressure, slot.scale]) : '';
       if (key === lastCardKey) return;
       lastCardKey = key;
       node.replaceChildren(slot ? boardCard(slot) : empty);
+      if (showMarker) {
+        const mode = Number.isFinite(slot?.scale) ? ` · Scale ${slot.scale}` : '';
+        node.title = label + mode;
+        node.setAttribute('aria-label', label + mode);
+        if (slot) {
+          const marker = element('span', shortName + mode, 'back-row-zone-marker');
+          marker.setAttribute('aria-hidden','true');
+          node.append(marker);
+        }
+      }
     }};
   }
 
@@ -310,11 +323,8 @@
     stack.append(field.node, box.node);
     const catalysts = Array.from({length:5}, (_, index) =>
       cardTile('catalyst-zone', 'Catalyst', `C${index + 1}`, `Catalyst zone ${index + 1}`));
-    const tricks = Array.from({length:5}, (_, index) => {
-      const libra = index === 0 || index === 4;
-      return cardTile(libra ? 'trick-zone libra-zone' : 'trick-zone', libra ? 'Trick / Libra' : 'Trick',
-        libra ? 'Libra' : `T${index + 1}`, `${libra ? 'Libra' : 'Trick'} zone ${index + 1}`);
-    });
+    const tricks = trickRow.map(({label,shortLabel,libra}) =>
+      cardTile(libra ? 'trick-zone libra-zone' : 'trick-zone', label, shortLabel, label, true));
     const front = element('div', undefined, 'playmat-row');
     front.append(opponent ? voidPile.node : stack, ...catalysts.map(tile => tile.node), opponent ? stack : voidPile.node);
     const back = element('div', undefined, 'playmat-row');
@@ -406,7 +416,7 @@
   const option = (value, label) => ({value,label});
   const selector = (name, label, options, multiple = false) => ({name,label,options,multiple});
   const indexes = (slots, predicate, prefix) => slots.flatMap((slot,i) => predicate(slot)
-    ? [option(i, `${prefix}${i + 1}${slot?.cardId ? ' · ' + cardName(slot.cardId) : slot ? ' · Face down' : ''}`)]
+    ? [option(i, `${prefix === 'T' ? trickRow[i].label : prefix + (i + 1)}${slot?.cardId ? ' · ' + cardName(slot.cardId) : slot ? ' · Face down' : ''}`)]
     : []);
 
   function choose(title, fields, submit, onChange) {
@@ -540,7 +550,7 @@
       prompt('Chain a Quick Palm','queueQuickPalmResponse',[
         selector('handIdx','Quick Palm in hand',(choices.quickPalms ?? []).map(i=>option(i,cardName(me.hand[i]))))
       ]);
-      const responses = choices.counters.map(i=>option(i,'T' + (i+1) + ' · ' + cardName(me.tricks[i]?.cardId)));
+      const responses = choices.counters.map(i=>option(i,trickRow[i].label + ' · ' + cardName(me.tricks[i]?.cardId)));
       if (responses.length) addAction('Respond with a Trick',()=>choose('Respond with a Trick',
         [selector('zone','Set Trick',responses)],({zone})=>{
           const cards = choices.chosenOne?.[zone];
@@ -582,7 +592,7 @@
       }
       prompt('Set Trick','setTrick',[
         selector('handIdx','Palm or Concealed Trick',tricks.filter(item=>getCard(me.hand[item.value])?.cardType!=='Field Trick')),
-        selector('zone','Trick Zone',indexes(me.tricks,slot=>!slot,'T').filter(item=>item.value>0&&item.value<4))
+        selector('zone','Trick or Libra Zone',indexes(me.tricks,slot=>!slot,'T'))
       ]);
       prompt('Set Field Trick','setTrick',[setHand(card=>card?.cardType==='Field Trick')],{params:{zone:-1}});
       const canChoosePalm = data => !data || (data.kind === 'equip' ? data.zones.length : data.double || data.revive.length);
@@ -614,9 +624,8 @@
         choices.palmSet,'activateSetPalmTrick');
       if (me.fieldTrick?.faceDown) simple('Activate Field Trick',{type:'activateSetFieldTrick'});
       prompt('Place Libra Scale','placeLibraScale',[
-        selector('handIdx','Normal Catalyst',catalysts.filter(item=>CTFDeckUtils.isNormalCatalystCard?.(getCard(me.hand[item.value])) ??
-          !/effect|token/i.test(getCard(me.hand[item.value])?.sub || ''))),
-        selector('zone','Open Libra Zone',indexes(me.tricks,slot=>!slot,'T').filter(item=>item.value===0||item.value===4))
+        selector('handIdx','Normal Catalyst',catalysts.filter(item=>isNormalCatalystCard(getCard(me.hand[item.value])))),
+        selector('zone','Open Libra Zone',indexes(me.tricks,slot=>!slot,'T').filter(item=>trickRow[item.value].libra))
       ]);
       if (anm?.road) {
         const targets = [...(anm.road.deck ? [option(-1,'Search Main Deck')] : []),
@@ -708,7 +717,7 @@
         prompt(label,'endPhaseAction',[payment,selector('targetIdx','Box target',targets.map(i=>option(i,cardName(box[i]))))],{params:{action}});
       }
       const destroy = players.flatMap((player,i) => [
-        ...player.tricks.flatMap((slot,z) => slot ? [option(`${i}:${z}`, `Player ${i+1} · T${z+1} · ${slot.cardId ? cardName(slot.cardId) : 'Face down'}`)] : []),
+        ...player.tricks.flatMap((slot,z) => slot ? [option(`${i}:${z}`, `Player ${i+1} · ${trickRow[z].label} · ${slot.cardId ? cardName(slot.cardId) : 'Face down'}`)] : []),
         ...(player.fieldTrick ? [option(`${i}:field`,`Player ${i+1} · Field Trick`)] : [])
       ]);
       if (payment.options.length && destroy.length) addAction('Destroy Trick',()=>choose('Destroy Trick', [

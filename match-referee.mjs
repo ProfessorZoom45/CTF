@@ -47,6 +47,7 @@ function viewSlot(slot, ownSeat, values) {
   if (!slot) return null;
   const view = { faceDown:!!slot.faceDown };
   if (slot.position === 'atk' || slot.position === 'def') view.position = slot.position;
+  if (slot.isLibra && !slot.faceDown) view.scale = slot.scale;
   if (!slot.faceDown || ownSeat) view.cardId = slot.cardId;
   if (values && view.cardId) Object.assign(view, values());
   return view;

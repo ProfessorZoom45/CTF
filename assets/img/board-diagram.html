@@ -127,11 +127,11 @@ body{background:#1a1a1a;display:flex;align-items:center;justify-content:center;m
 <!-- P2 Back Row: Deck | 5 Tricks | Fusion -->
 <div class="row">
 <div class="z side-z c-deck"><span>DECK</span><span class="sub">40–60</span></div>
-<div class="z card-z c-trick-lib"><span>Trick</span><span>Cards</span><span class="libra-tag">★ LIBRA</span></div>
-<div class="z card-z c-trick"><span>Trick</span><span>Cards</span></div>
-<div class="z card-z c-trick"><span>Trick</span><span>Cards</span></div>
-<div class="z card-z c-trick"><span>Trick</span><span>Cards</span></div>
-<div class="z card-z c-trick-lib"><span>Trick</span><span>Cards</span><span class="libra-tag">★ LIBRA</span></div>
+<div class="z card-z c-trick-lib"><span>Libra</span><span>Zone 1</span><span class="libra-tag">Trick or Scale</span></div>
+<div class="z card-z c-trick"><span>Trick</span><span>Zone 1</span></div>
+<div class="z card-z c-trick"><span>Trick</span><span>Zone 2</span></div>
+<div class="z card-z c-trick"><span>Trick</span><span>Zone 3</span></div>
+<div class="z card-z c-trick-lib"><span>Libra</span><span>Zone 2</span><span class="libra-tag">Trick or Scale</span></div>
 <div class="z side-z c-fusion"><span>Fusion</span><span>Deck</span><span class="sub">0–15</span></div>
 </div>
 
@@ -171,16 +171,16 @@ body{background:#1a1a1a;display:flex;align-items:center;justify-content:center;m
 <!-- P1 Back Row: Fusion | 5 Tricks | Deck -->
 <div class="row">
 <div class="z side-z c-fusion"><span>Fusion</span><span>Deck</span><span class="sub">0–15</span></div>
-<div class="z card-z c-trick-lib"><span>Trick</span><span>Cards</span><span class="libra-tag">★ LIBRA</span></div>
-<div class="z card-z c-trick"><span>Trick</span><span>Cards</span></div>
-<div class="z card-z c-trick"><span>Trick</span><span>Cards</span></div>
-<div class="z card-z c-trick"><span>Trick</span><span>Cards</span></div>
-<div class="z card-z c-trick-lib"><span>Trick</span><span>Cards</span><span class="libra-tag">★ LIBRA</span></div>
+<div class="z card-z c-trick-lib"><span>Libra</span><span>Zone 1</span><span class="libra-tag">Trick or Scale</span></div>
+<div class="z card-z c-trick"><span>Trick</span><span>Zone 1</span></div>
+<div class="z card-z c-trick"><span>Trick</span><span>Zone 2</span></div>
+<div class="z card-z c-trick"><span>Trick</span><span>Zone 3</span></div>
+<div class="z card-z c-trick-lib"><span>Libra</span><span>Zone 2</span><span class="libra-tag">Trick or Scale</span></div>
 <div class="z side-z c-deck"><span>DECK</span><span class="sub">40–60</span></div>
 </div>
 
 <div class="footer">
-ORANGE = Catalyst (5) · BLUE = Trick (5, outer 2 = Libra) · GRAY = Deck / Void · PURPLE = Fusion · GREEN = Field · BLACK = Box · RED = RFG<br>
+ORANGE = Catalyst (5) · BLUE = 3 Trick Zones + 2 Libra Zones · GRAY = Deck / Void · PURPLE = Fusion · GREEN = Field · BLACK = Box · RED = RFG<br>
 Perfect Timing Gaming / Makairis Holding Group · Carry The Flame © 2026
 </div>
 </div>
@@ -195,7 +195,7 @@ Perfect Timing Gaming / Makairis Holding Group · Carry The Flame © 2026
 (() => {
   const descriptions = {
     'c-deck': ['Main Deck', 'Draw from the top of your Main Deck. Its remaining card count is public.'],
-    'c-trick-lib': ['Libra Zone', 'One of the two outer spaces for Normal Catalyst Libra scales.'],
+    'c-trick-lib': ['Libra Zone', 'Holds one Trick or one Normal Catalyst played as a Libra Scale.'],
     'c-trick': ['Trick Zone', 'One of three central spaces for legal Tricks.'],
     'c-fusion': ['Fusion Deck', 'Holds Fusion Catalysts until a legal Fusion Spawn moves one onto the field.'],
     'c-void': ['Void', 'The owner’s public pile for discarded, Tributed, and destroyed cards.'],
@@ -244,14 +244,26 @@ Perfect Timing Gaming / Makairis Holding Group · Carry The Flame © 2026
     button.setAttribute('aria-label', name);
     button.setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-controls', 'board-zone-detail');
-    if (original) button.append(...original.childNodes);
+    if (type === 'c-trick' || type === 'c-trick-lib') {
+      const heading = document.createElement('span');
+      heading.textContent = type === 'c-trick-lib' ? 'Libra' : 'Trick';
+      const label = document.createElement('span');
+      label.textContent = `Zone ${number}`;
+      button.append(heading,label);
+      if (type === 'c-trick-lib') {
+        const hint = document.createElement('span');
+        hint.className = 'libra-tag';
+        hint.textContent = 'Trick or Scale';
+        button.append(hint);
+      }
+    } else if (original) button.append(...original.childNodes);
     else if (template) {
       button.append(...template.cloneNode(true).childNodes);
       if (type === 'c-rfg') button.querySelector('.sub').textContent = `${owner} RFG`;
-      if (number && type !== 'c-trick-lib') {
+      if (number) {
         const index = document.createElement('span');
         index.className = 'sub';
-        index.textContent = type === 'c-cat' ? `C${number}` : `T${number + 1}`;
+        index.textContent = `C${number}`;
         button.append(index);
       }
     } else button.textContent = zoneTitle;

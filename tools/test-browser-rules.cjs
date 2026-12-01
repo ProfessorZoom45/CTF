@@ -75,7 +75,52 @@ test('duel cue history is bounded and keeps its sequence',`
  assert.equal(s.duelCues[0].sequence,9);
  assert.equal(s.duelCues.at(-1).sequence,40);
 `);
-test('Tricks cannot occupy outer Libra Zones',`const s=phase(fresh(),'action');s.players[0].hand=['qa-trick'];assert.equal(setTrick(s,0,0,0).ok,false);assert.equal(s.players[0].hand.length,1);assert.equal(setTrick(s,0,0,1).ok,true);`);
+test('The back row labels map to both dual-use Libra Zones and three Trick Zones',`
+ assert.deepEqual(ENGINE_CFG.trickRow.map(zone=>zone.label),[
+   'Libra Zone 1','Trick Zone 1','Trick Zone 2','Trick Zone 3','Libra Zone 2'
+ ]);
+ const s=phase(fresh(),'action'),p=s.players[0];
+ p.hand=['qa-trick','qa-flip-counter','qa-low','qa-high','qa-mid'];
+ assert(setTrick(s,0,0,0).ok);
+ assert(setTrick(s,0,0,4).ok);
+ assert(!placeLibraScale(s,0,0,0).ok);
+ assert(!placeLibraScale(s,0,1,4).ok);
+ assert.equal(getLibraScales(s,0),null);
+ assert(destroyTrickTarget(s,{player:0,kind:'trick',zone:0}));
+ assert(destroyTrickTarget(s,{player:0,kind:'trick',zone:4}));
+ assert(!placeLibraScale(s,0,0,1).ok);
+ assert(placeLibraScale(s,0,0,0).ok);
+ assert(placeLibraScale(s,0,0,4).ok);
+ assert(!setTrick(s,0,0,0).ok);
+ assert.equal(p.tricks[0].scale,2);
+ assert.equal(p.tricks[4].scale,8);
+ assert(libraSummon(s,0,[0],[0]).ok);
+`);
+test('Equip and Continuous Tricks from hand can use an open Libra Zone',`
+ const s=phase(fresh(),'action'),p=s.players[0];
+ p.hand=['zf1-011','anm-001-toolbox'];
+ p.catalysts[0]=slot('qa-mid');
+ p.tricks[1]=p.tricks[2]=p.tricks[3]={cardId:'qa-trick',faceDown:true};
+ assert(activatePalmTrick(s,0,0,{targetZone:0}).ok);
+ assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(p.tricks[0].equipEffect,'rapier');
+ assert(activatePalmTrick(s,0,0).ok);
+ assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(p.tricks[4].cardId,'anm-001-toolbox');
+ assert.equal(p.tricks[4].faceDown,false);
+ assert.equal(getLibraScales(s,0),null);
+`);
+test('An outer-zone Set Trick can respond in a Chain',`
+ const s=phase(fresh(),'action'),p=s.players[0],q=s.players[1];
+ p.hand=['qa-flip-counter'];q.hand=['qa-trick'];
+ assert(setTrick(s,0,0,4).ok);
+ s.activePlayer=1;s.turn++;
+ assert(activatePalmTrick(s,1,0).ok);
+ assert(queueConcealedResponse(s,0,4).ok);
+ assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert(!s.waitingForResponse);
+ assert(s.log.some(entry=>entry.msg.includes('negated Link 1')));
+`);
 test('set Rapier requires a later Action Phase and keeps its chosen attachment across turns',`
  let s=phase(fresh(),'action');
  let p=s.players[0];
@@ -101,12 +146,12 @@ test('set Rapier requires a later Action Phase and keeps its chosen attachment a
  assert.equal(getEffectivePressure(s,0,1),3000);
  assert.equal(p.tricks[1].faceDown,false);
 `);
-test('hand Equips need a free central zone and lose their effects when detached',`
+test('hand Equips need a free back-row zone and lose their effects when detached',`
  const s=phase(fresh(),'action'),p=s.players[0];
  p.hand=['zf1-017','zf1-011'];
  p.catalysts[0]=slot('zf1-010');
  const c=getCard(p.catalysts[0].cardId);
- p.tricks[1]=p.tricks[2]=p.tricks[3]={cardId:'qa-trick',faceDown:true};
+ p.tricks.fill({cardId:'qa-trick',faceDown:true});
  assert(!activatePalmTrick(s,0,0,{targetZone:0}).ok);
  assert.equal(p.hand.length,2);
  p.tricks[2]=null;

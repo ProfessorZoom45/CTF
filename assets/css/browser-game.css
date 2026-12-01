@@ -215,6 +215,18 @@ body.board-clarity .ctf-playmat .zone-label { color: var(--slot-label); }
   align-self: stretch;
 }
 .ctf-playmat .playmat-divide .zone-label { font-size: clamp(.54rem, 1.05vw, .74rem); }
+.ctf-playmat .back-row-zone-marker {
+  position: absolute;
+  z-index: 2;
+  inset: 2px auto auto 2px;
+  max-width: calc(100% - 4px);
+  padding: 1px 3px;
+  border-radius: 2px;
+  background: #161722ee;
+  color: #fff;
+  font: 700 clamp(.48rem, 1vw, .65rem)/1.2 var(--font-mono, monospace);
+  pointer-events: none;
+}
 .ctf-playmat .playmat-divide .zone-label[data-zone-short] { font-size: 0; }
 .ctf-playmat .playmat-divide .zone-label[data-zone-short]::after { content: attr(data-zone-short); font-size: clamp(.54rem, 1.05vw, .74rem); }
 

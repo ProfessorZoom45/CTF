@@ -40,6 +40,7 @@ const fixture = {
   pendingAction:{manual:{cardId:'beta-secret-card'}},
   deckMeta:{p2:{main:['beta-secret-deck']}}
 };
+fixture.players[1].tricks[4] = {cardId:'public-scale',faceDown:false,isLibra:true,scale:6};
 for (const [seat, own, other] of [[0,'alpha-secret','beta-secret'],[1,'beta-secret','alpha-secret']]) {
   const view = viewForSeat(fixture, seat, 7, [{revision:7, seat, action:'attack', phase:'battle', private:other}]);
   const serialized = JSON.stringify(view);
@@ -47,6 +48,8 @@ for (const [seat, own, other] of [[0,'alpha-secret','beta-secret'],[1,'beta-secr
   assert(!serialized.includes(own + '-deck'));
   assert(!serialized.includes(other));
   assert.equal(view.players[1-seat].handCount,1);
+  assert.deepEqual(view.players[1].tricks[4],{cardId:'public-scale',faceDown:false,scale:6});
+  assert.equal(view.players[1-seat].tricks[0].scale,undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(view.duelCues)),[
     {sequence:1,type:'spawn',seat:1,zone:2}, {sequence:2,type:'destroyTrick',seat:0,zone:2,targetSeat:1}
   ]);

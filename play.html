@@ -579,7 +579,7 @@ body{padding-top:62px}
 
 </style>
 <script defer src="assets/js/embers-bg.js"></script>
-<script src="assets/js/ctf-config.js"></script>
+<script src="assets/js/ctf-config.js?v=libra-zones-20261201"></script>
 <!-- OperatorStack: HTTPS-only guard (fixes crypto.subtle error + local-dev analytics pollution) -->
 <!-- OperatorStack: block local-dev environments (fixes /home/ path leakage + crypto.subtle errors) -->
 <script>
@@ -775,8 +775,8 @@ body.ctf-nav-pad { padding-top: 0; }
 
 <link rel="stylesheet" href="assets/css/site-theme.css">
 <link rel="stylesheet" href="assets/css/friend-duel.css">
-<link rel="stylesheet" href="assets/css/browser-game.css">
-<link rel="stylesheet" href="assets/css/duel-cues.css?v=anm-effects-20261130-r2">
+<link rel="stylesheet" href="assets/css/browser-game.css?v=libra-zones-20261201">
+<link rel="stylesheet" href="assets/css/duel-cues.css?v=libra-zones-20261201">
 </head>
 <body>
 
@@ -993,11 +993,11 @@ body.ctf-nav-pad { padding-top: 0; }
 <!-- Opp back row: Deck | 5 Tricks (outer=Libra) | Fusion -->
 <div class="zone-row playmat-row">
 <div class="side-zone playmat-slot playmat-deck"><span class="sz-count" id="opp-deck-c">0</span><span class="sz-label">Deck</span></div>
-<div class="zone playmat-slot trick-zone libra-zone" data-p="opp" data-type="trick" data-z="0" role="button" tabindex="0" aria-label="Opponent Libra Zone 1"><span class="zone-label">T/LIB</span></div>
-<div class="zone playmat-slot trick-zone" data-p="opp" data-type="trick" data-z="1" role="button" tabindex="0" aria-label="Opponent Trick Zone 2"><span class="zone-label">T</span></div>
-<div class="zone playmat-slot trick-zone" data-p="opp" data-type="trick" data-z="2" role="button" tabindex="0" aria-label="Opponent Trick Zone 3"><span class="zone-label">T</span></div>
-<div class="zone playmat-slot trick-zone" data-p="opp" data-type="trick" data-z="3" role="button" tabindex="0" aria-label="Opponent Trick Zone 4"><span class="zone-label">T</span></div>
-<div class="zone playmat-slot trick-zone libra-zone" data-p="opp" data-type="trick" data-z="4" role="button" tabindex="0" aria-label="Opponent Libra Zone 5"><span class="zone-label">T/LIB</span></div>
+<div class="zone playmat-slot trick-zone libra-zone" data-p="opp" data-type="trick" data-z="0" role="button" tabindex="0" aria-label="Opponent Libra Zone 1"><span class="zone-label" data-zone-short="L1">Libra Zone 1</span></div>
+<div class="zone playmat-slot trick-zone" data-p="opp" data-type="trick" data-z="1" role="button" tabindex="0" aria-label="Opponent Trick Zone 1"><span class="zone-label" data-zone-short="T1">Trick Zone 1</span></div>
+<div class="zone playmat-slot trick-zone" data-p="opp" data-type="trick" data-z="2" role="button" tabindex="0" aria-label="Opponent Trick Zone 2"><span class="zone-label" data-zone-short="T2">Trick Zone 2</span></div>
+<div class="zone playmat-slot trick-zone" data-p="opp" data-type="trick" data-z="3" role="button" tabindex="0" aria-label="Opponent Trick Zone 3"><span class="zone-label" data-zone-short="T3">Trick Zone 3</span></div>
+<div class="zone playmat-slot trick-zone libra-zone" data-p="opp" data-type="trick" data-z="4" role="button" tabindex="0" aria-label="Opponent Libra Zone 2"><span class="zone-label" data-zone-short="L2">Libra Zone 2</span></div>
 <div class="side-zone playmat-slot playmat-fusion"><span class="sz-count" id="opp-fusion-c">0</span><span class="sz-label">Fusion</span></div>
 </div>
 <!-- Opp front row: Void | 5 Catalysts | Field + Box -->
@@ -1031,11 +1031,11 @@ body.ctf-nav-pad { padding-top: 0; }
 <!-- My back row: Fusion | 5 Tricks (outer=Libra) | Deck -->
 <div class="zone-row playmat-row">
 <div class="side-zone playmat-slot playmat-fusion"><span class="sz-count" id="my-fusion-c">0</span><span class="sz-label">Fusion</span></div>
-<div class="zone playmat-slot trick-zone libra-zone" data-p="me" data-type="trick" data-z="0" onclick="zoneClick('me','trick',0)" role="button" tabindex="0" aria-label="My Libra Zone 1"><span class="zone-label">T/LIB</span></div>
-<div class="zone playmat-slot trick-zone" data-p="me" data-type="trick" data-z="1" onclick="zoneClick('me','trick',1)" role="button" tabindex="0" aria-label="My Trick Zone 2"><span class="zone-label">T</span></div>
-<div class="zone playmat-slot trick-zone" data-p="me" data-type="trick" data-z="2" onclick="zoneClick('me','trick',2)" role="button" tabindex="0" aria-label="My Trick Zone 3"><span class="zone-label">T</span></div>
-<div class="zone playmat-slot trick-zone" data-p="me" data-type="trick" data-z="3" onclick="zoneClick('me','trick',3)" role="button" tabindex="0" aria-label="My Trick Zone 4"><span class="zone-label">T</span></div>
-<div class="zone playmat-slot trick-zone libra-zone" data-p="me" data-type="trick" data-z="4" onclick="zoneClick('me','trick',4)" role="button" tabindex="0" aria-label="My Libra Zone 5"><span class="zone-label">T/LIB</span></div>
+<div class="zone playmat-slot trick-zone libra-zone" data-p="me" data-type="trick" data-z="0" onclick="zoneClick('me','trick',0)" role="button" tabindex="0" aria-label="My Libra Zone 1"><span class="zone-label" data-zone-short="L1">Libra Zone 1</span></div>
+<div class="zone playmat-slot trick-zone" data-p="me" data-type="trick" data-z="1" onclick="zoneClick('me','trick',1)" role="button" tabindex="0" aria-label="My Trick Zone 1"><span class="zone-label" data-zone-short="T1">Trick Zone 1</span></div>
+<div class="zone playmat-slot trick-zone" data-p="me" data-type="trick" data-z="2" onclick="zoneClick('me','trick',2)" role="button" tabindex="0" aria-label="My Trick Zone 2"><span class="zone-label" data-zone-short="T2">Trick Zone 2</span></div>
+<div class="zone playmat-slot trick-zone" data-p="me" data-type="trick" data-z="3" onclick="zoneClick('me','trick',3)" role="button" tabindex="0" aria-label="My Trick Zone 3"><span class="zone-label" data-zone-short="T3">Trick Zone 3</span></div>
+<div class="zone playmat-slot trick-zone libra-zone" data-p="me" data-type="trick" data-z="4" onclick="zoneClick('me','trick',4)" role="button" tabindex="0" aria-label="My Libra Zone 2"><span class="zone-label" data-zone-short="L2">Libra Zone 2</span></div>
 <div class="side-zone playmat-slot playmat-deck"><span class="sz-count" id="my-deck-c">0</span><span class="sz-label">Deck</span></div>
 </div>
 </div>
@@ -1331,7 +1331,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <script src="assets/js/zf1-tutorial-data.js?v=zf1-lessons-2026-09-25"></script>
 <script src="assets/js/deck-utils.js"></script>
 <script src="assets/js/starter-decks-2026-08-25.js"></script>
-<script src="assets/js/engine.js?v=anm-effects-20261130-r2"></script>
+<script src="assets/js/engine.js?v=libra-zones-20261201"></script>
 <script src="assets/js/friend-network.js"></script>
 <script src="assets/js/card-playability-manifest.js"></script>
 <!-- v3.2: VS-CPU brain + inline tutorial coach. Load AFTER engine.js (which
@@ -1339,12 +1339,12 @@ body.ctf-nav-pad { padding-top: 0; }
      (which references CTF_AI / CTF_COACH on startup). -->
 <script src="assets/js/ai_opponent.js"></script>
 <script src="assets/js/tutorial_coach.js"></script>
-<script src="assets/js/cpu-browser.js?v=anm-effects-20261130-r2"></script>
+<script src="assets/js/cpu-browser.js?v=libra-zones-20261201"></script>
 <script src="assets/js/forge-practice.js"></script>
-<script src="assets/js/duel-cues.js?v=anm-effects-20261130-r2"></script>
+<script src="assets/js/duel-cues.js?v=libra-zones-20261201"></script>
 <script src="assets/js/ctf-profile.js?v=player-profile-1"></script>
-<script src="play_inline.js?v=anm-effects-20261130-r2"></script>
-<script src="assets/js/friend-duel.js?v=anm-effects-20261130-r2"></script>
+<script src="play_inline.js?v=libra-zones-20261201"></script>
+<script src="assets/js/friend-duel.js?v=libra-zones-20261201"></script>
 
 <div id="duel-display-status" class="duel-display-status" role="status" hidden></div>
 <script src="assets/js/browser-app.js"></script>

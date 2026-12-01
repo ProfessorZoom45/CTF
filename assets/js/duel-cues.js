@@ -9,7 +9,7 @@
     if (type === 'specialSpawn') return prefix + `Special Spawns ${amount}/${window.CTF_CONFIG?.game?.shotgun?.maxSpecialSummonsPerTurn ?? 5}`;
     if (type === 'rescue') return prefix + 'Catalyst Rescued';
     if (type === 'destroyTrick') {
-      const target = zone === -1 ? 'Field' : `T${zone + 1}`;
+      const target = zone === -1 ? 'Field' : (window.CTF_CONFIG?.game?.trickRow?.[zone]?.label || 'Trick Zone');
       return prefix + `Trick Destroyed · P${targetSeat + 1} ${target}`;
     }
     if (type === 'spawn' || type === 'destroy') {

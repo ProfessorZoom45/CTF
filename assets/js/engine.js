@@ -4725,7 +4725,7 @@ function exportMatchLog(state) {
     const tricks = pl.tricks.map((s, i) => {
       if (!s) return null;
       const c = getCard(s.cardId);
-      return `T${i+1}: ${s.faceDown ? '[face-down]' : (c ? c.name : s.cardId)}${s.isLibra ? ' (Libra)' : ''}`;
+      return `${ENGINE_CFG.trickRow?.[i]?.shortLabel || i+1}: ${s.faceDown ? '[face-down]' : (c ? c.name : s.cardId)}${s.isLibra ? ' (Libra)' : ''}`;
     }).filter(Boolean);
     if (tricks.length) header.push(`P${p+1} Tricks: ${tricks.join(' | ')}`);
     if (pl.fieldTrick) {
@@ -5158,6 +5158,11 @@ function setCatalyst(state, playerIdx, handIdx, zoneIdx) {
   return {ok:true};
 }
 
+function getOpenTrickZone(player) {
+  // Use the center slots first for Tricks activated from hand.
+  return [1, 2, 3, 0, 4].find(zone => player.tricks[zone] === null);
+}
+
 function setTrick(state, playerIdx, handIdx, zoneIdx) {
   if (state.gameOver || state.phaseName !== 'action' || state.activePlayer !== playerIdx || state.waitingForResponse || state.pendingDiscard) return { ok:false, msg:'Set Tricks during your Action Phase with no pending response.' };
   if (getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending effect before setting a Trick.'};
@@ -5184,8 +5189,7 @@ function setTrick(state, playerIdx, handIdx, zoneIdx) {
     return { ok: true };
   }
 
-  if (![1,2,3].includes(zoneIdx)) return { ok:false, msg:'Tricks occupy the three central Trick Zones. Outer zones are Libra Zones.' };
-  if (p.tricks[zoneIdx] !== null) return { ok: false, msg: 'Trick zone occupied.' };
+  if (!Number.isInteger(zoneIdx) || p.tricks[zoneIdx] !== null) return {ok:false,msg:'Choose an open Trick or Libra Zone.'};
 
   recordActionPhaseAction(state, playerIdx);
   p.hand.splice(handIdx, 1);
@@ -5552,7 +5556,7 @@ function placeLibraScale(state, playerIdx, handIdx, zoneIdx) {
   if (p.tricks[zoneIdx] !== null) return { ok: false, msg: 'That Libra Zone is occupied.' };
   const cardId = p.hand[handIdx];
   const card = getCard(cardId);
-  if (!isNormalCatalystCard(card)) return { ok: false, msg: 'Only Normal Catalysts can be placed in Libra Zones.' };
+  if (!isNormalCatalystCard(card)) return {ok:false,msg:'Only Normal Catalysts can be placed as Libra Scales.'};
   recordActionPhaseAction(state, playerIdx);
   p.hand.splice(handIdx, 1);
   p.tricks[zoneIdx] = { cardId, faceDown: false, setTurn: state.turn, isLibra: true, scale: card.level || 0 };
@@ -5707,8 +5711,8 @@ function beginEquipPalm(state, playerIdx, card, manual, { zoneIdx, handIdx }) {
   }
   const player = state.players[playerIdx];
   const fromHand = handIdx !== undefined;
-  if (fromHand) zoneIdx = [1,2,3].find(zone => player.tricks[zone] === null);
-  if (zoneIdx === undefined) return { ok:false, msg:'An Equip Trick needs an open central Trick Zone.' };
+  if (fromHand) zoneIdx = getOpenTrickZone(player);
+  if (zoneIdx === undefined) return {ok:false,msg:'An Equip Trick needs an open Trick or Libra Zone.'};
   const target = state.players[getEquipTargetSeat(playerIdx, card)].catalysts[targetZone];
   const sequence = (state._equipSequence ?? 0) + 1;
   state._equipSequence = sequence;
@@ -5833,8 +5837,8 @@ function executePalmTrickCore(state, playerIdx, handIdx, manual) {
   if (pilafZone >= 0 && /dragon ball/i.test(String(card.name || ''))) {
     return { ok:false, msg:`${getCard(opp.catalysts[pilafZone].cardId)?.name || "Emperor Pilaf's Great Robot"} prevents Dragon Ball cards from being activated.` };
   }
-  const continuousZone = isAnmContinuousPalm(card) ? [1,2,3].find(zone => !p.tricks[zone]) : null;
-  if (continuousZone === undefined) return {ok:false,msg:'A Continuous Trick needs an open central Trick Zone.'};
+  const continuousZone = isAnmContinuousPalm(card) ? getOpenTrickZone(p) : null;
+  if (continuousZone === undefined) return {ok:false,msg:'A Continuous Trick needs an open Trick or Libra Zone.'};
   p.hand.splice(handIdx, 1);
   if (continuousZone === null) p.void.push(cardId);
   else p.tricks[continuousZone] = {cardId,faceDown:false};
@@ -6183,7 +6187,7 @@ function activatePalmTrick(state, playerIdx, handIdx, manual) {
   const anmError = getAnmTrickActivationError(state, playerIdx, card, manual, true);
   if (anmError) return {ok:false, msg:anmError};
   if (isZeroDegreesLockActive(state)) return { ok:false, msg:'Zero Degrees is active — Palm Tricks cannot be played right now.' };
-  if (isAnmContinuousPalm(card) && [1,2,3].every(zone => state.players[playerIdx].tricks[zone])) return {ok:false,msg:'A Continuous Trick needs an open central Trick Zone.'};
+  if (isAnmContinuousPalm(card) && getOpenTrickZone(state.players[playerIdx]) === undefined) return {ok:false,msg:'A Continuous Trick needs an open Trick or Libra Zone.'};
   if (getEquipPalmSpec(card)) return beginEquipPalm(state, playerIdx, card, manual, { handIdx });
   return beginResponseWindow(state, { type: 'palm', playerIdx, handIdx, cardId, manual }, { player: playerIdx, cardId, source: 'palm', effectType: classifyChainEffect(card), isCounter: false });
 }

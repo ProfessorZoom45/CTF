@@ -1548,7 +1548,7 @@ function getCurrentEffectInfoCard() {
     if (selectedFieldZone.type === 'trick') {
       const slot = me.tricks[selectedFieldZone.zone];
       const card = slot ? getCard(slot.cardId) : null;
-      return card ? { card, source:`Your Trick Zone T${selectedFieldZone.zone + 1}` } : null;
+      return card ? { card, source:`Your ${backRowZone(selectedFieldZone.zone).label}` } : null;
     }
     if (selectedFieldZone.type === 'field') {
       const slot = me.fieldTrick;
@@ -1740,7 +1740,7 @@ function startRoadToGreatnessSearch() {
 function startUseUltimatePrice() {
   const zones = getAnmActionOptions(GS,myPlayer).ultimate;
   if (!zones.length) return showToast('Ultimate Price needs 2500 Chi and a legal Special Spawn.');
-  openChoiceModal('Ultimate Price','Choose a face-up Ultimate Price to activate.',zones.map(zone=>({label:'Trick Zone T'+(zone+1)})),index=>{
+  openChoiceModal('Ultimate Price','Choose a face-up Ultimate Price to activate.',zones.map(zone=>({label:backRowZone(zone).label})),index=>{
     closeChoiceModal();
     const zone = zones[index];
     const result = activateUltimatePrice(GS,myPlayer,zone);
@@ -1884,7 +1884,7 @@ function promptDestroyTrickTarget(sacrificeZone) {
     });
     pl.tricks.forEach((slot, zone) => {
       if (slot) targets.push({
-        payload:{player, kind:'trick', zone}, label:`P${player + 1} Trick ${zone + 1} — ${trickName(slot, player)}`,
+        payload:{player, kind:'trick', zone}, label:`P${player + 1} ${backRowZone(zone).label} — ${trickName(slot, player)}`,
         meta:slot.faceDown ? 'Set Trick' : 'Trick'
       });
     });
@@ -2248,11 +2248,11 @@ function getStatusMessage() {
         if (isWatchModeEnabled()) {
           if (selected.cardType === 'Catalyst') return { main: `${turnLead} Spawn your selected hidden card.`, sub: 'Click an empty Catalyst Zone. Level 5+ needs manual Tribute selection.', mode: '' };
           if (selected.cardType === 'Field Trick') return { main: `${turnLead} Activate your selected hidden card.`, sub: 'Click your Field slot to set it. If one is already active, you will be asked to confirm the overwrite.', mode: '' };
-          return { main: `${turnLead} Use your selected hidden card.`, sub: 'Click an open Trick Zone. Palm Tricks may activate from hand or be set face-down first.', mode: '' };
+          return { main: `${turnLead} Use your selected hidden card.`, sub: 'Click an open Trick or Libra Zone. Palm Tricks may activate from hand or be set face-down first.', mode: '' };
         }
         if (selected.cardType === 'Catalyst') return { main: `${turnLead} Spawn ${displayCardName(selected)}.`, sub: 'Click an empty Catalyst Zone. Level 5+ needs manual Tribute selection.', mode: '' };
         if (selected.cardType === 'Field Trick') return { main: `${turnLead} Activate ${selected.name}.`, sub: 'Click your Field slot to set it. If one is already active, you will be asked to confirm the overwrite.', mode: '' };
-        return { main: `${turnLead} Set or activate ${displayCardName(selected)}.`, sub: selected.practiceNote || 'Click an open Trick Zone. Palm Tricks may activate from hand or be set face-down first.', mode: '' };
+        return { main: `${turnLead} Set or activate ${displayCardName(selected)}.`, sub: selected.practiceNote || 'Click an open Trick or Libra Zone. Palm Tricks may activate from hand or be set face-down first.', mode: '' };
       }
       return { main: turnLead, sub: 'Action Phase: spawn, set, activate, or change one Catalyst position. Use Continue when you are done.', mode: isMyTurn ? '' : 'waiting' };
     }
@@ -2291,10 +2291,10 @@ function getHelperCopy() {
     if (selected && isWatchModeEnabled()) return 'A hidden hand card is selected. Use the board to place or activate it without showing its contents on screen.';
     if (selected?.cardType === 'Catalyst') return 'Selected Catalyst: click an empty Catalyst Zone to Normal Spawn. Level 5–6 needs 1 Tribute. Level 7+ needs 2 Tributes.';
     if (selected?.cardType === 'Field Trick') return 'Selected Field Trick: click your Field slot to set it. Overwriting an active Field Trick now asks for confirmation.';
-    if (getEquipPalmSpec(selected)) return 'Selected Equip Trick: choose a face-up Catalyst you control and leave a central Trick Zone open.';
-    if (selected?.cardType === 'Palm Trick') return 'Selected Palm Trick: activate it from your hand or set it in an open central Trick Zone.';
+    if (getEquipPalmSpec(selected)) return 'Selected Equip Trick: choose a face-up Catalyst you control and leave a Trick or Libra Zone open.';
+    if (selected?.cardType === 'Palm Trick') return 'Selected Palm Trick: activate it from your hand or set it in an open Trick or Libra Zone.';
     if (selected?.cardType === 'Catalyst') return 'Selected Catalyst: click an empty Catalyst Zone to Normal Spawn, or click a Libra Zone with a Normal Catalyst to place a Scale.';
-    if (selected) return 'Selected Concealed/Counter Trick: click an open Trick Zone to set it face-down.';
+    if (selected) return 'Selected Concealed/Counter Trick: click an open Trick or Libra Zone to set it face-down.';
     return 'No card selected. You can spawn once, set tricks, activate supported scripted effects, or rotate one Catalyst that was not spawned this turn.';
   }
   if (GS.phaseName === 'battle') {
@@ -2373,9 +2373,9 @@ function getLocalNextStep() {
           if (selected.cardType === 'Catalyst') guide.copy = 'Place the selected Catalyst in an open Catalyst Zone. Higher levels may require Tributes.';
           if (selected.cardType === 'Field Trick') guide.copy = 'Choose your Field slot to play the selected Field Trick.';
           if (selected.cardType === 'Palm Trick') guide.copy = getEquipPalmSpec(selected)
-            ? 'Choose a face-up Catalyst to equip, or set this card in an open central Trick Zone.'
-            : 'Activate the selected Palm Trick, or set it in an open Trick Zone.';
-          if (['Counter Trick','Concealed Trick'].includes(selected.cardType)) guide.copy = 'Set the selected Trick in an open Trick Zone.';
+            ? 'Choose a face-up Catalyst to equip, or set this card in an open Trick or Libra Zone.'
+            : 'Activate the selected Palm Trick, or set it in an open Trick or Libra Zone.';
+          if (['Counter Trick','Concealed Trick'].includes(selected.cardType)) guide.copy = 'Set the selected Trick in an open Trick or Libra Zone.';
         }
         if (selected.cardType === 'Palm Trick' && !isZeroDegreesLockActive(GS)) {
           guide.actions.push({label:getEquipPalmSpec(selected) ? 'Equip Selected Trick' : 'Activate Selected Trick', run:startActivatePalm, primary:true});
@@ -2391,7 +2391,7 @@ function getLocalNextStep() {
       if (player.fieldTrick?.faceDown) guide.actions.push({label:'Activate Field Trick',run:flipMyFieldTrick});
       for (const zone of getSetPalmZones()) {
         const chosen = selectedFieldZone?.type === 'trick' && selectedFieldZone.zone === zone;
-        guide.actions.push({label:`Flip Set Palm in T${zone + 1}`, run:() => startActivateSetPalm(zone), primary:chosen});
+        guide.actions.push({label:`Flip Set Palm in ${backRowZone(zone).label}`, run:() => startActivateSetPalm(zone), primary:chosen});
         if (chosen) guide.copy = 'Flip and activate the selected Palm Trick. An Equip Trick will ask for its Catalyst.';
       }
       const selectedTrick = selectedFieldZone?.type === 'trick' && player.tricks[selectedFieldZone.zone];
@@ -2466,7 +2466,7 @@ function renderLocalDuelWindows() {
     const responses = getLocalChainResponses();
     const useZoneLabels = isWatchModeEnabled() || isHotSeatMode || isSandboxMode;
     const actions = responses.map(response => ({
-      label:useZoneLabels ? `Respond from T${response.zone + 1}` : `Respond with ${displayCardName(response.card)}`,
+      label:useZoneLabels ? `Respond from ${backRowZone(response.zone).label}` : `Respond with ${displayCardName(response.card)}`,
       run:() => doRespondFromZone(response.zone)
     }));
     for (const index of getRespondableQuickPalms(GS,myPlayer)) {
@@ -2680,6 +2680,28 @@ function renderMyHand(me) {
   }).join('');
 }
 
+function backRowZone(index) {
+  return window.CTF_CONFIG.game.trickRow[index];
+}
+
+function renderBackRowSlot(zone, slot, index, opponent) {
+  const layout = backRowZone(index);
+  const modes = slot?.isLibra ? ` · Scale ${slot.scale}` : '';
+  const label = layout.label + modes;
+  resetPlaymatSlot(zone, slot, layout.label, layout.shortLabel);
+  zone.setAttribute('aria-label', `${opponent ? 'Opponent' : 'My'} ${label}`);
+  zone.title = label;
+  if (!slot) return;
+  zone.innerHTML = slot.faceDown
+    ? '<div class="field-card face-down" role="img" aria-label="Set Trick"></div>'
+    : renderFieldCard(getCard(slot.cardId), slot, opponent, false, opponent ? 1-myPlayer : myPlayer, index);
+  const marker = document.createElement('span');
+  marker.className = 'back-row-zone-marker';
+  marker.textContent = layout.shortLabel + modes;
+  marker.setAttribute('aria-hidden','true');
+  zone.append(marker);
+}
+
 function resetPlaymatSlot(zone, card, name, shortName) {
   zone.classList.remove('highlight', 'atk-target');
   zone.classList.toggle('is-occupied', !!card);
@@ -2715,37 +2737,17 @@ function renderFieldZones(me, opp) {
     if (attackMode && attackerZone >= 0) zone.classList.add('atk-target');
   }
 
-  // My tricks
+  // Each side shares the same back-row numbering.
   for (let i = 0; i < 5; i++) {
-    const zone = document.querySelector(`.zone[data-p="me"][data-type="trick"][data-z="${i}"]`);
-    const trick = me.tricks[i];
-    const isLibra = i === 0 || i === 4;
-    resetPlaymatSlot(zone, trick, isLibra ? 'Trick / Libra' : 'Trick', isLibra ? 'Libra' : `T${i + 1}`);
-    if (trick) {
-      if (trick.faceDown) {
-        zone.innerHTML = '<div class="field-card face-down" role="img" aria-label="Set Trick"></div>';
-      } else {
-        const c = getCard(trick.cardId);
-        zone.innerHTML = renderFieldCard(c, trick, false, false, myPlayer, i);
-      }
-    }
-    if (selectedHandIdx >= 0 && !trick) {
-      const selCard = getCard(me.hand[selectedHandIdx]);
-      if (!isLibra && selCard && ['Concealed Trick','Counter Trick','Palm Trick'].includes(selCard.cardType)) zone.classList.add('highlight');
-      if (isLibra && selCard && selCard.cardType === 'Catalyst' && typeof isNormalCatalystCard === 'function' && isNormalCatalystCard(selCard)) zone.classList.add('highlight');
-    }
-  }
-
-  // Opponent tricks
-  for (let i = 0; i < 5; i++) {
-    const zone = document.querySelector(`.zone[data-p="opp"][data-type="trick"][data-z="${i}"]`);
-    const trick = opp.tricks[i];
-    const isLibra = i === 0 || i === 4;
-    resetPlaymatSlot(zone, trick, isLibra ? 'Trick / Libra' : 'Trick', isLibra ? 'Libra' : `T${i + 1}`);
-    if (trick) {
-      if (trick.faceDown) zone.innerHTML = '<div class="field-card face-down" role="img" aria-label="Set Trick"></div>';
-      else { const c = getCard(trick.cardId); zone.innerHTML = renderFieldCard(c, trick, true, false, 1-myPlayer, i); }
-    }
+    const ownZone = document.querySelector(`.zone[data-p="me"][data-type="trick"][data-z="${i}"]`);
+    const oppZone = document.querySelector(`.zone[data-p="opp"][data-type="trick"][data-z="${i}"]`);
+    renderBackRowSlot(ownZone, me.tricks[i], i, false);
+    renderBackRowSlot(oppZone, opp.tricks[i], i, true);
+    if (selectedHandIdx < 0 || me.tricks[i]) continue;
+    const selected = getCard(me.hand[selectedHandIdx]);
+    const allowedTrick = ['Concealed Trick','Counter Trick','Palm Trick'].includes(selected?.cardType);
+    const allowedScale = backRowZone(i).libra && isNormalCatalystCard(selected);
+    if (allowedTrick || allowedScale) ownZone.classList.add('highlight');
   }
 }
 
@@ -2912,7 +2914,7 @@ function renderActions(isMyTurn) {
     }
     if (selected?.cardType === 'Palm Trick') html += `<button class="act-btn act-btn-fire" onclick="startActivatePalm()">Activate Palm</button>`;
     for (const zone of getSetPalmZones()) {
-      html += `<button class="act-btn act-btn-blue" onclick="startActivateSetPalm(${zone})">Flip Set Palm in T${zone + 1}</button>`;
+      html += `<button class="act-btn act-btn-blue" onclick="startActivateSetPalm(${zone})">Flip Set Palm in ${backRowZone(zone).label}</button>`;
     }
     if (GS.players[myPlayer].fieldTrick?.faceDown) html += `<button class="act-btn act-btn-blue" onclick="flipMyFieldTrick()">Activate Set Field Trick</button>`;
     const activeField = GS.players[myPlayer].fieldTrick ? getCard(GS.players[myPlayer].fieldTrick.cardId) : null;
@@ -3175,7 +3177,7 @@ async function zoneClick(player, type, zone) {
     }
 
     if (type === 'trick' && card) {
-      if (card.cardType === 'Catalyst' && (zone === 0 || zone === 4)) {
+      if (card.cardType === 'Catalyst' && backRowZone(zone).libra) {
         const handIdx = selectedHandIdx;
         const result = placeLibraScale(GS, myPlayer, handIdx, zone);
         if (result.ok) {
