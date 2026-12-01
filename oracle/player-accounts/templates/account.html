@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="account-layout{% if form or code or title == 'Create account' %} account-layout--entry{% endif %}">
+  {% if form or code or title == 'Create account' %}
+    <div class="account-hero-brand" aria-hidden="true">
+      <img src="/assets/img/carry-the-flame-horizontal.png" width="1774" height="887" alt="">
+    </div>
+  {% endif %}
+  <section class="panel" aria-labelledby="account-title">
+    <h1 id="account-title">{{ title }}</h1>
+    {% if code %}
+      {% if recovery_username %}<p>Your CTF username is <strong>{{ recovery_username }}</strong>.</p>{% endif %}
+      <p>Keep this code in your password manager or another safe place. Use it to reset your password if you lose access.</p>
+      <code id="recovery-code">{{ code }}</code>
+      <p>Each code can be used once. A new code replaces the previous one.</p>
+      <a class="button" href="{% url 'account' %}">Open player profile</a>
+    {% elif title == "Create account" and ctf_registration_open == False %}
+      <p>New account registration is paused.</p>
+      <div class="actions">
+        <a class="button" href="{% url 'account' %}">Sign in</a>
+        <a href="/play.html">Play as guest</a>
+      </div>
+    {% elif form %}
+      {% if title == "Create account" %}
+        <p>Save your decks and game settings across devices.</p>
+      {% elif title == "Recover account" %}
+        <p>Enter your username and recovery code to choose a new password.</p>
+      {% else %}
+        <p>Sign in with your Carry The Flame account.</p>
+      {% endif %}
+      {% if github_oauth_enabled and title != "Recover account" %}
+        <form class="github-form" method="post" action="{% url 'github_start' %}">
+          {% csrf_token %}
+          <button class="secondary github-button" type="submit" name="intent" value="signin">Continue with GitHub</button>
+        </form>
+        <div class="account-divider"><span>Or use your CTF credentials</span></div>
+      {% endif %}
+      <form class="credentials-form" method="post">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">{{ title }}</button>
+      </form>
+      <div class="actions">
+        {% if title != "Sign in" %}<a href="{% url 'account' %}">Sign in</a>{% endif %}
+        {% if title != "Create account" and ctf_registration_open != False %}<a href="{% url 'create_account' %}">Create account</a>{% endif %}
+        {% if title != "Recover account" %}<a href="{% url 'recover_account' %}">Recover account</a>{% endif %}
+      </div>
+      <a class="guest-link" href="/play.html">Play as guest</a>
+    {% else %}
+      <p>Signed in as <strong>{{ request.user.username }}</strong></p>
+      <div class="actions">
+        <a class="button" href="/deckbuilder.html">Build a deck</a>
+        <a href="/play.html?settings=1">Game settings</a>
+      </div>
+      <h2>Saved decks</h2>
+      {% for deck in decks %}
+        <div class="deck">
+          <div><strong>{{ deck.name }}</strong><br><small>{{ deck.main|length }} Main · {{ deck.fusion|length }} Fusion · {{ deck.side|length }} Substitute</small></div>
+          <div class="actions">
+            <a href="/deckbuilder.html?profileDeck={{ deck.id }}" aria-label="Edit {{ deck.name }}">Edit</a>
+            <a href="/play.html?profileDeck={{ deck.id }}" aria-label="Use deck {{ deck.name }}">Play</a>
+          </div>
+        </div>
+      {% empty %}
+        <p>Save a deck from the Deckbuilder to see it here.</p>
+      {% endfor %}
+      <div class="actions account-actions">
+        <a href="{% url 'account_security' %}">Account security</a>
+        <a href="{% url 'export_profile' %}">Download profile data</a>
+        <form method="post" action="{% url 'sign_out' %}">
+          {% csrf_token %}
+          <button class="secondary" type="submit">Sign out</button>
+        </form>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

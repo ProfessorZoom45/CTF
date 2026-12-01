@@ -6,6 +6,7 @@ node_modules/
 workers/**/.dev.vars
 workers/**/.wrangler/
 oracle/**/.venv/
+oracle/**/__pycache__/
 oracle/**/*.env
 !oracle/**/*.env.example
 oracle/**/msal-cache.json

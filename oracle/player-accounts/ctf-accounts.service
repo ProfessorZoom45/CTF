@@ -1,0 +1,29 @@
+[Unit]
+Description=Carry The Flame player accounts
+After=network.target
+
+[Service]
+Type=simple
+User=ctf-accounts
+Group=ctf-accounts
+WorkingDirectory=/opt/ctf-accounts/app
+EnvironmentFile=/etc/ctf-accounts.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=ctf-accounts
+StateDirectoryMode=0700
+ExecStartPre=/opt/ctf-accounts/app/.venv/bin/python manage.py migrate --noinput
+ExecStart=/opt/ctf-accounts/app/.venv/bin/python serve.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+MemoryHigh=112M
+MemoryMax=160M
+MemorySwapMax=96M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

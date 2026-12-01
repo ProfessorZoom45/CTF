@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="account-layout">
+  <section class="panel" aria-labelledby="security-title">
+    <h1 id="security-title">{{ title }}</h1>
+    {% if github_identity or github_oauth_enabled %}
+      <div class="security-section">
+        <h2>GitHub sign-in</h2>
+        {% if github_identity %}
+          <p>Connected to <strong>@{{ github_identity.login }}</strong>.</p>
+        {% else %}
+          <p>Link GitHub to sign in to this profile and keep your saved decks.</p>
+          <form class="credentials-form" method="post" action="{% url 'github_start' %}">
+            {% csrf_token %}
+            <p>
+              <label for="github-link-password">CTF password</label>
+              <input type="password" id="github-link-password" name="password" required autocomplete="current-password">
+            </p>
+            <button class="secondary" type="submit" name="intent" value="link">Connect GitHub</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+    {% if request.user.has_usable_password %}
+      <div class="security-section">
+        <h2>Change password</h2>
+        <form class="credentials-form" method="post">
+          {% csrf_token %}
+          {{ change.as_p }}
+          <button name="action" value="change">Change password</button>
+        </form>
+      </div>
+      <div class="security-section">
+        <h2>Recovery{% if not request.user.is_superuser %} and account deletion{% endif %}</h2>
+        <p>Enter your password to replace your recovery code{% if not request.user.is_superuser %} or delete your account{% endif %}.</p>
+        <form class="credentials-form" method="post">
+          {% csrf_token %}
+          {{ confirm.as_p }}
+          <button class="secondary" name="action" value="recovery">Replace recovery code</button>
+          {% if not request.user.is_superuser %}
+            <p><label class="account-checkbox"><input type="checkbox" name="delete_confirm" value="yes"> Delete this account, its decks, and its saved settings</label></p>
+            <p><small>Server backups may retain deleted records for up to 14 days.</small></p>
+            <button class="secondary danger" name="action" value="delete">Delete account</button>
+          {% endif %}
+        </form>
+      </div>
+    {% else %}
+      <div class="security-section">
+        <h2>Set a CTF password</h2>
+        <p>To manage your recovery code or delete your account, first set a CTF password. Sign out, then choose Recover account and enter your recovery code.</p>
+      </div>
+    {% endif %}
+    <p><a href="{% url 'account' %}">Back to player profile</a></p>
+  </section>
+</div>
+{% endblock %}

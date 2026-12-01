@@ -1,9 +1,22 @@
 (() => {
-  const hosted = 'https://carry-the-flame-online.dr-zoom.chatgpt.site';
+  const legacy = 'https://carry-the-flame-online.dr-zoom.chatgpt.site';
+  const oracle = 'https://ctf-play.193-122-174-254.sslip.io';
   const local = ['127.0.0.1','localhost','[::1]'].includes(location.hostname);
-  const sameSite = local || location.origin === hosted;
-  const accountURL = new URL('/account',sameSite ? location.origin : hosted).href;
+  const ownAccounts = local || location.origin === oracle;
+  const sameSite = ownAccounts || location.origin === legacy;
+  const accountURL = new URL('/account/',ownAccounts ? location.origin : oracle).href;
   for (const link of document.querySelectorAll('[data-ctf-account]')) link.href = accountURL;
+  const announcement = document.querySelector('[data-ctf-site-notice]');
+  if (ownAccounts && announcement) {
+    fetch('/api/site-status',{cache:'no-store'})
+      .then(response => response.ok ? response.json() : null)
+      .then(status => {
+        if (typeof status?.announcement === 'string' && status.announcement) {
+          announcement.textContent = status.announcement;
+          announcement.hidden = false;
+        }
+      }).catch(() => {});
+  }
 
   let profile = {status:sameSite ? 'loading' : 'guest',settings:{},decks:[]};
   let pendingSettings = {};
@@ -15,7 +28,7 @@
       if (!response.ok) throw new Error('Profile unavailable');
       const data = await response.json();
       if (data.signedIn && Array.isArray(data.decks)) {
-        profile = {status:'signedIn',key:data.key,settings:data.settings || {},decks:data.decks};
+        profile = {status:'signedIn',key:data.key,csrfToken:data.csrfToken,settings:data.settings || {},decks:data.decks};
       } else {
         profile.status = 'guest';
       }
@@ -26,9 +39,11 @@
     }) : Promise.resolve(profile);
 
   async function write(payload, keepalive = false) {
+    const headers = {'Content-Type':'application/json','X-CTF-Profile':profile.key};
+    if (profile.csrfToken) headers['X-CSRFToken'] = profile.csrfToken;
     const response = await fetch('/api/profile',{
       method:'POST',credentials:'same-origin',keepalive,
-      headers:{'Content-Type':'application/json','X-CTF-Profile':profile.key},body:JSON.stringify(payload),
+      headers,body:JSON.stringify(payload),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok || !body) throw new Error(body?.error || 'Unable to save to your profile.');

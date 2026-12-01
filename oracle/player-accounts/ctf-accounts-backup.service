@@ -1,0 +1,19 @@
+[Unit]
+Description=Back up Carry The Flame player accounts
+
+[Service]
+Type=oneshot
+User=ctf-accounts
+Group=ctf-accounts
+WorkingDirectory=/opt/ctf-accounts/app
+EnvironmentFile=/etc/ctf-accounts.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=ctf-accounts
+StateDirectoryMode=0700
+ExecStart=/opt/ctf-accounts/app/.venv/bin/python backup.py
+ExecStart=/opt/ctf-accounts/app/.venv/bin/python manage.py clearsessions
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

@@ -12,6 +12,7 @@ nav.ctf-unified .ctf-nav-logo{width:42px;height:46px}nav.ctf-unified .ctf-nav-wo
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal{opacity:1!important;transform:none!important}}
 
 .ctf-game-hub{max-width:1160px;margin:auto;padding:clamp(2rem,5vw,4rem) 1rem}
+.ctf-site-announcement{max-width:44rem;margin:0 auto 1rem;padding:.75rem 1rem;border-left:3px solid var(--flame);background:var(--panel2);color:var(--cream);font:1rem/1.5 var(--font-body);text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}
 .ctf-game-hub h2{color:var(--amber);font-size:clamp(2rem,5vw,3.25rem);margin:0 0 1rem}
 .ctf-hub-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.75rem}
 .ctf-hub-grid a{display:flex;flex-direction:column;gap:.375rem;padding:1rem;border:1px solid var(--line);border-radius:.5rem;background:var(--panel);color:var(--white);text-decoration:none}

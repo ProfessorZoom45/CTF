@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block shell_class %}account-shell--wide{% endblock %}
+{% block content %}
+<div class="admin-dashboard">
+  <header class="panel dashboard-header">
+    <div>
+      <h1>{{ title }}</h1>
+      <p>{{ request.user.username }} · {% if is_lead_admin %}Lead admin{% else %}Site admin{% endif %}</p>
+    </div>
+    <a class="button secondary" href="{% url 'account' %}">Player profile</a>
+  </header>
+  {% if notice %}
+    <p class="account-notice{% if notice_error %} account-notice--error{% endif %}" role="status">{{ notice }}</p>
+  {% endif %}
+  <section class="panel" aria-labelledby="stats-title">
+    <h2 id="stats-title">Site statistics</h2>
+    <dl class="dashboard-grid">
+      {% for stat in stats %}
+        <div class="dashboard-tile">
+          <dt>{{ stat.label }}</dt>
+          <dd><strong>{{ stat.value }}</strong><small>{{ stat.description }}</small></dd>
+        </div>
+      {% endfor %}
+    </dl>
+  </section>
+  <section class="panel" aria-labelledby="milestones-title">
+    <h2 id="milestones-title">Accomplishments</h2>
+    <ul class="milestones">
+      {% for milestone in accomplishments %}
+        <li>
+          <strong>{{ milestone.title }}</strong>
+          <span{% if milestone.reached %} class="milestone-complete"{% endif %}>{% if milestone.reached %}Reached{% else %}{{ milestone.current }} of {{ milestone.goal }}{% endif %}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="panel" aria-labelledby="site-controls-title">
+    <h2 id="site-controls-title">Site controls</h2>
+    {% if site_notice %}<p class="account-notice" role="status">{{ site_notice }}</p>{% endif %}
+    <form class="credentials-form" action="{% url 'admin_site_controls' %}" method="post">
+      {% csrf_token %}
+      <p><label class="account-checkbox"><input type="checkbox" name="registration_open" value="yes"{% if site_controls.registration_open %} checked{% endif %}> Allow new accounts</label></p>
+      <p>
+        <label for="site-announcement">Public announcement</label>
+        <textarea id="site-announcement" name="announcement" maxlength="280" rows="3" aria-describedby="site-announcement-help">{{ site_controls.announcement }}</textarea>
+        <small id="site-announcement-help">Shown on the Oracle CTF home and account pages. Leave blank to remove it.</small>
+      </p>
+      <button type="submit">Save site controls</button>
+    </form>
+  </section>
+  {% if is_lead_admin %}
+    <section class="panel" aria-labelledby="roles-title">
+      <h2 id="roles-title">Admin access</h2>
+      <p>Grant or revoke admin status for existing CTF accounts.</p>
+      <form class="admin-search" action="{% url 'admin_dashboard' %}" method="get">
+        <label for="admin-search">Find a username</label>
+        <input type="search" id="admin-search" name="q" value="{{ role_query }}" maxlength="32">
+        <button class="secondary" type="submit">Search</button>
+      </form>
+      <ul class="admin-users">
+        {% for player in role_accounts %}
+          <li>
+            <div>
+              <strong>{{ player.username }}</strong>
+              <small>{% if player.is_superuser %}Lead admin{% elif player.is_staff %}Site admin{% else %}Player{% endif %}{% if not player.is_active %} · Inactive{% endif %}</small>
+            </div>
+            {% if player.is_active and not player.is_superuser %}
+              <form action="{% url 'admin_role' %}" method="post">
+                {% csrf_token %}
+                <input type="hidden" name="user_id" value="{{ player.pk }}">
+                <input type="hidden" name="q" value="{{ role_query }}">
+                <input type="hidden" name="page" value="{{ role_accounts.number }}">
+                {% if player.is_staff %}
+                  <button class="secondary danger" name="action" value="revoke" aria-label="Revoke admin from {{ player.username }}">Revoke admin</button>
+                {% else %}
+                  <button class="secondary" name="action" value="grant" aria-label="Grant admin to {{ player.username }}">Grant admin</button>
+                {% endif %}
+              </form>
+            {% endif %}
+          </li>
+        {% empty %}
+          <li>No accounts found.</li>
+        {% endfor %}
+      </ul>
+      {% if role_accounts.has_other_pages %}
+        <nav class="actions" aria-label="Account list pages">
+          {% if role_accounts.has_previous %}<a href="?q={{ role_query|urlencode }}&amp;page={{ role_accounts.previous_page_number }}">Previous</a>{% endif %}
+          <span>Page {{ role_accounts.number }} of {{ role_accounts.paginator.num_pages }}</span>
+          {% if role_accounts.has_next %}<a href="?q={{ role_query|urlencode }}&amp;page={{ role_accounts.next_page_number }}">Next</a>{% endif %}
+        </nav>
+      {% endif %}
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

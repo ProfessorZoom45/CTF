@@ -1,0 +1,20 @@
+ctf-play.193-122-174-254.sslip.io {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "same-origin"
+        -Server
+    }
+
+    @account path /account /account/* /api/profile /api/accounts/health /api/site-status
+    handle @account {
+        reverse_proxy 127.0.0.1:8788
+    }
+
+    handle {
+        root * /opt/ctf-accounts/site
+        file_server
+    }
+}
