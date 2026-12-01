@@ -1,3 +1,4 @@
+from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
@@ -5,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from .github_auth import SESSION_ATTEMPT
 from .models import GitHubIdentity, PlayerProfile, SiteControl
 
 
@@ -46,6 +48,62 @@ class GitHubAccountTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), 1)
         identity.refresh_from_db()
         self.assertEqual(identity.login, "Renamed-Login")
+
+    @patch("ctf_accounts.github_auth.build_opener")
+    def test_callback_exchanges_code_and_keeps_credentials_out_of_session(self, build_opener):
+        open_request = build_opener.return_value.open
+        open_request.side_effect = [
+            BytesIO(b'{"access_token":"fixture-bearer-token","token_type":"bearer","scope":""}'),
+            BytesIO(b'{"id":18342,"login":"GitHub-Player"}'),
+        ]
+        state = self.start()
+        verifier = self.client.session[SESSION_ATTEMPT]["verifier"]
+        self.assertNotIn("test-secret", repr(dict(self.client.session)))
+
+        response = self.client.get(reverse("github_callback"), {
+            "state": state, "code": "fixture-authorization-code",
+        }, secure=True)
+
+        self.assertContains(response, "Save your recovery code", status_code=201)
+        self.assertEqual(open_request.call_count, 2)
+        token_request = open_request.call_args_list[0].args[0]
+        self.assertEqual(token_request.full_url, "https://github.com/login/oauth/access_token")
+        self.assertEqual(token_request.get_method(), "POST")
+        self.assertEqual(parse_qs(token_request.data.decode("ascii")), {
+            "client_id": ["test-id"],
+            "client_secret": ["test-secret"],
+            "code": ["fixture-authorization-code"],
+            "code_verifier": [verifier],
+            "redirect_uri": ["https://testserver/account/github/callback/"],
+        })
+        identity_request = open_request.call_args_list[1].args[0]
+        self.assertEqual(identity_request.full_url, "https://api.github.com/user")
+        self.assertEqual(identity_request.get_method(), "GET")
+        self.assertEqual(identity_request.get_header("Authorization"), "Bearer fixture-bearer-token")
+        self.assertEqual(GitHubIdentity.objects.get(github_id=18342).user.username, "github-player")
+        session = dict(self.client.session)
+        self.assertNotIn(SESSION_ATTEMPT, session)
+        self.assertNotIn("test-secret", repr(session))
+        self.assertNotIn("fixture-bearer-token", repr(session))
+        self.assertNotIn("fixture-authorization-code", repr(session))
+
+    @patch("ctf_accounts.github_auth.build_opener")
+    def test_callback_rejects_a_token_with_additional_scopes(self, build_opener):
+        open_request = build_opener.return_value.open
+        open_request.return_value = BytesIO(
+            b'{"access_token":"fixture-bearer-token","token_type":"bearer","scope":"repo"}',
+        )
+        callback = reverse("github_callback")
+        params = {"state": self.start(), "code": "fixture"}
+
+        response = self.client.get(callback, params, secure=True)
+
+        self.assertContains(response, "GitHub could not verify your account.", status_code=502)
+        replay = self.client.get(callback, params, secure=True)
+        self.assertContains(replay, "This GitHub sign-in expired.", status_code=400)
+        open_request.assert_called_once()
+        self.assertFalse(GitHubIdentity.objects.exists())
+        self.assertNotIn(SESSION_ATTEMPT, self.client.session)
 
     def test_state_mismatch_and_replay_never_exchange_code(self):
         state = self.start()
