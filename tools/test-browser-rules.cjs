@@ -495,6 +495,27 @@ test("Shared Deck, Hand and Void Spawn helpers never remove a card at the cap",`
  assert(!specialSummonFromVoidByPredicate(s,0,match).ok);
  assert.equal(p.hand.length,1);assert.equal(p.deck.length,1);assert.equal(p.void.length,1);
 `);
+test("Reverse Blade Sword counts as Sakabato for Himura’s direct attack and End Phase destruction",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=['anm-012-reversebladesword'];p.catalysts[0]=slot('rkn-001-himurakenshin');q.catalysts[0]=slot('qa-low');
+ assert(activatePalmTrick(s,0,0,{targetZone:0}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert(getLegalAttackTargets(s,0,0).includes(-1));s.phaseName='battle';
+ const expected=Math.floor(getEffectivePressure(s,0,0)/2);
+ assert(declareAttack(s,0,0,1,-1).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(q.chi,10000-expected);assert(q.catalysts[0]);assert(p.catalysts[0]);
+ finalizeTurnSwitch(s);assert.equal(p.catalysts[0],null);assert(p.void.includes('rkn-001-himurakenshin'));
+ assert.equal(s.duelCues.filter(cue=>cue.type==='destroy'&&cue.seat===0&&cue.zone===0).length,1);
+`);
+test("Sakabato suppresses defeated Catalyst effects and a non-Great attacker cannot earn a Road counter",`
+ const s=phase(fresh(),'battle'), p=s.players[0], q=s.players[1];
+ p.catalysts[0]={...slot('rkn-001-himurakenshin'),_equipTargetId:1,atkMod:6000};
+ p.tricks[1]={cardId:'anm-012-reversebladesword',faceDown:false,equippedTo:1,equipEffect:'reverseBladeSword'};
+ q.fieldTrick={cardId:'anm-002-roadtogreatness',faceDown:false,counters:0};q.catalysts[0]=slot('qa-low');
+ q.deck=['qa-mid'];regEffect('qa-low',{type:'onSelfDestroyed',action:'custom_kuroneko'});
+ assert(executeAttackCore(s,0,0,1,0).ok);assert.equal(q.fieldTrick.counters,0);
+ assert(s.log.some(entry=>entry.msg.includes('Sakabato prevented')));
+ assert(!q.catalysts.some(Boolean));
+`);
 test('no first-turn attack or out-of-phase attack',`const s=fresh();s.players[0].catalysts[0]=slot('qa-mid');assert.equal(declareAttack(s,0,0,1,-1).ok,false);s.phaseName='battle';assert.equal(declareAttack(s,0,0,1,-1).ok,false);`);
 test('player two may attack on their first turn',`const s=fresh();s.activePlayer=1;s.phaseName='battle';s.phase=4;s.players[1].catalysts[0]=slot('qa-mid');assert.equal(declareAttack(s,1,0,0,-1).ok,true);`);
 test('Pressure versus Pressure: Kill and difference damage',`const s=phase(fresh(),'battle');s.players[0].catalysts[0]=slot('qa-mid');s.players[1].catalysts[0]=slot('qa-low');assert.equal(executeAttackCore(s,0,0,1,0).ok,true);assert.equal(s.players[0].kills,1);assert.equal(s.players[1].chi,9400);assert.equal(s.players[1].void[0],'qa-low');`);

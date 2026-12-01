@@ -327,7 +327,7 @@ function destroyCatalystByEffect(state, seat, zone, reason, destroyedHooks) {
   if (!slot.isToken && getCard(slot.cardId)?.sub !== 'Token') state.players[owner].void.push(slot.cardId);
   recordDuelCue(state, 'destroy', seat, {zone});
   addLog(state, `${getCard(slot.cardId)?.name || 'A Catalyst'} was destroyed by ${reason}.`);
-  const runHook = () => { if (!areCatalystEffectsLocked(state,slot)) runOnSelfDestroyed(state, owner, slot.cardId, {reason, zone, slot}); };
+  const runHook = () => { if (!areCatalystEffectsLocked(state,slot)) runOnSelfDestroyed(state, owner, slot.cardId, {reason, zone, slot, cueAlreadyRecorded:true}); };
   if (destroyedHooks) destroyedHooks.push(runHook);
   else runHook();
   return true;
@@ -481,7 +481,8 @@ function specialSummonFromHandByPredicate(state, playerIdx, predicate, sourceLab
   return specialSummonFromPile(state, playerIdx, hand, index, sourceLabel);
 }
 
-function addRoadToGreatnessCounter(state) {
+function addRoadToGreatnessCounter(state, destroyerCard) {
+  if (!/\bthe great\b/.test(normalizeNameToken(destroyerCard?.name))) return;
   for (const {fieldTrick:field} of state.players) {
     if (field?.cardId !== 'anm-002-roadtogreatness' || field.faceDown) continue;
     field.counters = Number(field.counters || 0) + 1;
@@ -2450,7 +2451,7 @@ function getRegisteredPRBoost(state, playerIdx, zoneIdx) {
   const attached = getAttachedPalmTricks(state, slot);
   boost += attached.filter(trick => trick.equipEffect === 'rapier').length * 800;
   boost += attached.reduce((total, trick) => total + ({terraPast:500, reverseBladeSword:700, sakabato:700, hyottokoBurn:-600}[trick.equipEffect] || 0), 0);
-  if (isReaperSwordsman(slotCard) && !areCatalystEffectsLocked(state, slot)) {
+  if (hasReaperEquipEffect(state,slot)) {
     boost += Math.min(2, Number(slot._equipCount || 0) + attached.length) * 200;
   }
   if (catalystProvidesEffect(state, slot, 'anm-025-infernodragon') && hasActiveBlazingInferno(state)) {
@@ -3027,12 +3028,16 @@ function processDelayedRevives(state, playerIdx) {
 function runOnSelfDestroyed(state, ownerPlayer, cardId, ctx) {
   const card = getCard(cardId);
   const owner = state.players[ownerPlayer];
-  if (ctx?.movedTo !== 'rfg' && !/tribute|sacrifice/i.test(ctx?.reason ?? '')) {
+  if (!ctx?.cueAlreadyRecorded && ctx?.movedTo !== 'rfg' && !/tribute|sacrifice/i.test(ctx?.reason ?? '')) {
     const matches = owner.catalysts.flatMap((slot, zone) => slot?.cardId === cardId ? [zone] : []);
     const zone = ctx?.zone ?? (matches.length === 1 ? matches[0] : undefined);
     recordDuelCue(state, 'destroy', ownerPlayer, {zone});
   }
   if (!card) return;
+  if (ctx?.negatedBySakabato) {
+    addLog(state,`Sakabato prevented ${card.name}’s destruction effect.`);
+    return;
+  }
 
   if (owner.claimYourBounty && cardNameHas(card, 'vash')) {
     for (let i = 0; i < owner.claimYourBounty * 2; i++) drawCard(state, ownerPlayer);
@@ -5613,8 +5618,10 @@ function getEquipPalmSpec(card) {
   return null;
 }
 
-function isReaperSwordsman(card) {
-  return /^reaper\s*[-—–]\s*master swordsman$/i.test(card?.name || '');
+function hasReaperEquipEffect(state,slot) {
+  if (!slot || slot.faceDown || areCatalystEffectsLocked(state,slot)) return false;
+  return /^reaper\s*[-—–]\s*master swordsman$/i.test(getCard(slot.cardId)?.name || '') ||
+    catalystProvidesEffect(state,slot,'anm-021-reapermasterswordsman');
 }
 
 function getAttachedPalmTricks(state, catalyst) {
@@ -5634,7 +5641,7 @@ function getEquipPalmTargets(state, playerIdx, equipCard) {
     if (!slot || slot.faceDown) return [];
     const card = getCard(slot.cardId);
     if (!card) return [];
-    const reaper = isReaperSwordsman(card);
+    const reaper = hasReaperEquipEffect(state,slot);
     if (reaper && (slot._equipCount || 0) + getAttachedPalmTricks(state, slot).length >= 2) return [];
     if (spec === 'terraPast' && !cardNameHas(card,'terra')) return [];
     if (['reverseBladeSword','sakabato'].includes(spec) && !reaper && !cardNameHas(card,'himura')) return [];
@@ -5646,10 +5653,15 @@ function getPlayerTurnNumber(state) {
   return (state.turn - 1) * 2 + state.activePlayer;
 }
 
+function hasSakabatoEffect(state, slot) {
+  return catalystProvidesEffect(state,slot,'rkn-001-himurakenshin') &&
+    getAttachedPalmTricks(state,slot).some(trick=>['sakabato','reverseBladeSword'].includes(trick.equipEffect));
+}
+
 function catalystCanAttackDirectly(state, playerIdx, slot) {
   if (!slot || areCatalystEffectsLocked(state, slot)) return false;
   const card = getCard(slot.cardId);
-  if (catalystProvidesEffect(state,slot,'anm-003-nolanthegreat') || slot._canAttackDirectly) return true;
+  if (catalystProvidesEffect(state,slot,'anm-003-nolanthegreat') || slot._canAttackDirectly || hasSakabatoEffect(state,slot)) return true;
   if (catalystProvidesEffect(state,slot,'anm-000-terrasladespartner') &&
       getAttachedPalmTricks(state, slot).some(trick => trick.equipEffect === 'terraPast')) return true;
   const field = state.players[playerIdx].fieldTrick;
@@ -6603,7 +6615,9 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
 
     // Direct attack
     let dmg = def.preventBattleDamage ? 0 : atkPR * damageMultiplier;
-    if (atkCat._halfDirectDamage) dmg = Math.floor(dmg / 2);
+    const sakabato = hasSakabatoEffect(state,atkCat);
+    if (atkCat._halfDirectDamage || sakabato) dmg = Math.floor(dmg / 2);
+    if (sakabato) atkCat._destroyAtEndTurn = true;
     applyChiDamage(state, def, dmg);
     addLog(state, `⚔ P${attackerPlayer+1}'s ${atkCard.name} (${atkPR}) attacks directly! ${dmg} Logic damage to P${defenderPlayer+1}'s Chi.`);
     addLog(state, `Chi: P${defenderPlayer+1} = ${def.chi}`);
@@ -6632,6 +6646,8 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
   const defPR = getEffectivePressure(state, defenderPlayer, defenderZone);
   const defCP = getEffectiveCounterPressure(state, defenderPlayer, defenderZone);
   const isGreat = CTFDeckUtils.isGreatCard(defCard);
+  const attackerSakabato = hasSakabatoEffect(state,atkCat);
+  const defenderSakabato = hasSakabatoEffect(state,defCat);
   const attackerOwner = getCatalystOwner(atkCat, attackerPlayer);
   const defenderOwner = getCatalystOwner(defCat, defenderPlayer);
 
@@ -6649,13 +6665,13 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         setLastBattleResult(state, { type:'survive_battle', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Battle damage dealt, defender survived once-per-turn protection.` });
         result = { type:'survive_battle', dmg };
       } else {
-        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
+        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle', negatedBySakabato:attackerSakabato });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
         addLog(state, `⚔ ATK vs ATK: ${atkCard.name} (${atkPR}) beats ${defCard.name} (${defPR}). ${defCard.name} → Void. ${dmg} Logic damage. +1 Kill for P${attackerPlayer+1}.`);
         setLastBattleResult(state, { type:'kill', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Kill + ${dmg} Chi damage.` });
-        addRoadToGreatnessCounter(state);
+        addRoadToGreatnessCounter(state, atkCard);
         result = { type: 'kill', dmg };
       }
     } else if (atkPR < defPR) {
@@ -6668,13 +6684,13 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         setLastBattleResult(state, { type:'survive_battle', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Attacker survived once-per-turn battle protection.` });
         result = { type:'survive_battle', dmg };
       } else {
-        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { zone:attackerZone, destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle' });
+        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { zone:attackerZone, destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle', negatedBySakabato:defenderSakabato });
         atk.catalysts[attackerZone] = null;
         state.players[attackerOwner].void.push(atkCat.cardId);
         def.kills++;
         addLog(state, `⚔ ATK vs ATK: ${defCard.name} (${defPR}) beats ${atkCard.name} (${atkPR}). ${atkCard.name} → Void. ${dmg} recoil damage to P${attackerPlayer+1}. +1 Kill for P${defenderPlayer+1}.`);
         setLastBattleResult(state, { type:'killed', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Attacker destroyed. ${dmg} Chi rebound.` });
-        addRoadToGreatnessCounter(state);
+        addRoadToGreatnessCounter(state, defCard);
         result = { type: 'killed', dmg };
       }
     } else {
@@ -6684,18 +6700,18 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
       if (atkProtected) atkCat._surviveBattleOnce = false;
       if (defProtected) defCat._surviveBattleOnce = false;
       if (!atkProtected) {
-        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { zone:attackerZone, destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle' });
+        runOnSelfDestroyed(state, attackerPlayer, atkCat.cardId, { zone:attackerZone, destroyerPlayer:defenderPlayer, destroyerZone:defenderZone, reason:'battle', negatedBySakabato:defenderSakabato });
         atk.catalysts[attackerZone] = null;
         state.players[attackerOwner].void.push(atkCat.cardId);
         def.kills++;
-        addRoadToGreatnessCounter(state);
+        addRoadToGreatnessCounter(state, defCard);
       }
       if (!defProtected) {
-        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
+        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle', negatedBySakabato:attackerSakabato });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
-        addRoadToGreatnessCounter(state);
+        addRoadToGreatnessCounter(state, atkCard);
       }
       addLog(state, `⚔ ATK vs ATK: ${atkCard.name} (${atkPR}) = ${defCard.name} (${defPR}). ${atkProtected && defProtected ? 'Both survived once-per-turn protection.' : atkProtected ? `${atkCard.name} survived once-per-turn protection.` : defProtected ? `${defCard.name} survived once-per-turn protection.` : 'Both → Void. +1 Kill each.'} No Logic damage.`);
       setLastBattleResult(state, { type: (atkProtected || defProtected) ? 'survive_battle' : 'mutual', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:0, summary: (atkProtected || defProtected) ? 'Mutual battle with once-per-turn survival applied.' : 'Mutual Kill. No Chi damage.' });
@@ -6708,14 +6724,14 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
       const rapierDamage = (rapiers + (atkCat._rapier ? 1 : 0)) * (atkPR - defCP);
       if (isGreat) {
         // Great Card → Void as Kill
-        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
+        runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle', negatedBySakabato:attackerSakabato });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
         if (rapierDamage) applyChiDamage(state, def, rapierDamage);
         addLog(state, `⚔ ATK vs DEF (Great): ${atkCard.name} (${atkPR}) beats ${defCard.name} ★ (CP ${defCP}). Great Card → Void. +1 Kill. ${rapierDamage ? `Rapier inflicted ${rapierDamage} Chi damage.` : 'No Logic damage.'}`);
         setLastBattleResult(state, { type:'great_kill', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:rapierDamage, summary:'Great Card sent to Void. Kill scored.' });
-        addRoadToGreatnessCounter(state);
+        addRoadToGreatnessCounter(state, atkCard);
         result = { type: 'great_kill', dmg: rapierDamage };
       } else {
         // Normal DEF → Capture to Box
@@ -9658,6 +9674,7 @@ runRegisteredOnSummon = function(state, playerIdx, zoneIdx) {
 // ─── Dispatch hook extensions for runOnSelfDestroyed ─────────────────
 const _origRunOnSelfDestroyed = runOnSelfDestroyed;
 runOnSelfDestroyed = function(state, ownerPlayer, cardId, ctx) {
+  if (ctx?.negatedBySakabato) return _origRunOnSelfDestroyed(state,ownerPlayer,cardId,ctx);
   _origRunOnSelfDestroyed(state, ownerPlayer, cardId, ctx);
   for (const eff of getCardEffects(cardId)) {
     if (eff.type !== 'onSelfDestroyed') continue;
