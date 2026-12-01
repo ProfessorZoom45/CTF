@@ -68,7 +68,7 @@ assets/js/ctf-config.js already defines:
 
 - startingChi: 10000
 - startingHand: 5
-- handLimit: 7
+- handLimit: 8 at the end of the active player's turn
 - main deck: 40 to 60
 - fusion deck max: 15
 - side deck: 0 to 15

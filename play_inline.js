@@ -424,7 +424,7 @@ function getLocalPhaseCopy(phase) {
       ? 'The first player skips Battle on their first turn. Continue to Resolution.'
       : 'Attack with a Catalyst in Pressure position. A direct attack usually requires an empty opposing field.',
     resolution: 'You may flip or change the position of an eligible Catalyst that did not attack.',
-    end: 'Choose Extraction, Rescue, Destroy Trick, or free End Turn. Discard to seven if needed before the turn passes.'
+    end: `Choose Extraction, Rescue, Destroy Trick, or free End Turn. If prompted, discard to ${HAND_LIMIT} cards.`
   }[phase];
 }
 
@@ -481,7 +481,7 @@ function renderPhaseGuide(){
     <p class="tpb-copy">${getLocalPhaseCopy(WALKTHROUGH_PHASES[displayPhase])}</p>
     ${reviewing ? `<button type="button" class="act-btn tpb-review-back" onclick="reviewWalkthroughPhase(${GS.phase})">Return to ${names[GS.phase]}</button>` : ''}
     ${!reviewing && GS.waitingForResponse ? '<p class="tpb-wait">Finish the Chain response to continue.</p>' : ''}
-    ${!reviewing && GS.pendingDiscard && isMyTurn ? '<p class="tpb-wait">Tap cards in your hand to discard to seven.</p>' : ''}
+    ${!reviewing && GS.pendingDiscard && isMyTurn ? `<p class="tpb-wait">Discard to ${HAND_LIMIT} cards.</p>` : ''}
     ${!reviewing && !isMyTurn && !GS.waitingForResponse ? '<p class="tpb-wait">Opponent’s turn.</p>' : ''}
     ${next ? `<button type="button" class="act-btn act-btn-fire tpb-primary" onclick="${next[1]}">${next[0]}</button>` : ''}`;
 }
@@ -2191,7 +2191,7 @@ function getLegalActionsList() {
     return items;
   }
   if (!isMyTurn) return [{ label: 'Watch board', tone: 'blocked' }];
-  if (GS.pendingDiscard && GS.pendingDiscard.playerIdx === myPlayer) return [{ label: 'Discard to 7', tone: 'warn' }];
+  if (GS.pendingDiscard && GS.pendingDiscard.playerIdx === myPlayer) return [{ label: `Discard to ${HAND_LIMIT}`, tone: 'warn' }];
   if (GS.phaseName === 'action') {
     if (!me.normalSummonUsed) items.push({ label: 'Normal Spawn', tone: '' });
     if (me.hand.some(id => ['Palm Trick','Concealed Trick','Counter Trick','Field Trick'].includes(getCard(id)?.cardType))) items.push({ label: 'Set / play Trick', tone: '' });
@@ -2209,7 +2209,7 @@ function getLegalActionsList() {
     return items;
   }
   if (GS.phaseName === 'end') {
-    if (GS.pendingDiscard) return [{label:'Discard to seven', tone:'warn'}];
+    if (GS.pendingDiscard) return [{label:`Discard to ${HAND_LIMIT}`, tone:'warn'}];
     const choices = getLocalEndPhaseChoices();
     items.push({label:'END TURN', tone:'warn'});
     for (const [action, label] of [['extraction','Extraction'], ['rescue','Rescue'], ['destroyTrick','Destroy Trick']]) {
@@ -2285,7 +2285,7 @@ function getHelperCopy() {
     return 'A chain is open for the other player. Watch the stack, then wait for resolution.';
   }
   if (!isMyTurn) return 'The opponent is currently acting. You can inspect cards, track the board, and watch the duel log.';
-  if (GS.pendingDiscard && GS.pendingDiscard.playerIdx === myPlayer) return 'Hand limit is active. Click cards in your hand to discard until you reach 7.';
+  if (GS.pendingDiscard && GS.pendingDiscard.playerIdx === myPlayer) return `Choose a card to discard. The hand limit is ${HAND_LIMIT}.`;
   if (GS.phaseName === 'action') {
     const selected = selectedHandIdx >= 0 ? getCard(me.hand[selectedHandIdx]) : null;
     if (selected && isWatchModeEnabled()) return 'A hidden hand card is selected. Use the board to place or activate it without showing its contents on screen.';
@@ -2302,7 +2302,7 @@ function getHelperCopy() {
     if (attackMode && attackerZone >= 0) return 'Attacker chosen. Pick an opponent Catalyst to battle it, or cancel attack mode.';
     return 'Battle Phase is optional. Use Declare Attack or Direct Attack if the opponent field is empty.';
   }
-  if (GS.phaseName === 'end') { const eligible = getEligibleCatalysts(GS, myPlayer); return eligible.length ? 'Use the End Phase window to Extract from your Box, Rescue from the opponent’s Box, destroy a Trick, or end the turn.' : 'Choose End My Turn. If you have more than seven cards, you’ll be asked to discard before the next turn.'; }
+  if (GS.phaseName === 'end') { const eligible = getEligibleCatalysts(GS, myPlayer); return eligible.length ? 'Use the End Phase window to Extract from your Box, Rescue from the opponent’s Box, destroy a Trick, or end the turn.' : 'Choose End My Turn. The game will prompt you if you need to discard.'; }
   return 'Use Continue to move through automatic phases. Watch the status banner and duel log for the next legal step.';
 }
 
@@ -2336,6 +2336,21 @@ function getLocalEndPhaseChoices() {
   };
 }
 
+function chooseEndDiscard() {
+  const duel = GS;
+  const seat = myPlayer;
+  if (duel.pendingDiscard?.playerIdx !== seat) return;
+  const hand = duel.players[seat].hand.slice();
+  openChoiceModal('Hand Limit',`Choose one card to discard. The hand limit is ${HAND_LIMIT}.`,hand.map((id,index)=>({
+    label:getCard(id)?.name || `Card ${index+1}`,
+    sensitive:true,hiddenLabel:`Hand card ${index+1}`
+  })),index=>{
+    closeChoiceModal();
+    if (GS === duel && myPlayer === seat && duel.pendingDiscard?.playerIdx === seat &&
+        duel.players[seat].hand[index] === hand[index]) handClick(index);
+  });
+}
+
 function getLocalNextStep() {
   const effect = getAnmChoice(GS,myPlayer);
   if (effect) return {title:effect.title,copy:effect.prompt,actions:[{label:'Resolve Effect',run:openAnmEffectChoice,primary:true}]};
@@ -2345,7 +2360,7 @@ function getLocalNextStep() {
   const guide = {title:`Next Step · ${PHASE_NAMES[GS.phase]}`, copy:getLocalPhaseCopy(phase), actions:[]};
   if (GS.pendingDiscard?.playerIdx === myPlayer) {
     const count = GS.pendingDiscard.remaining;
-    return {title:'Hand Limit', copy:`Choose ${count} ${count === 1 ? 'card' : 'cards'} from your hand to discard. Your turn ends when your hand is down to seven.`, actions:[]};
+    return {title:'Hand Limit',copy:`Discard ${count} ${count === 1 ? 'card' : 'cards'} to reach ${HAND_LIMIT}. Resolve each card’s effects as you go.`,actions:[{label:'Choose a Card to Discard',run:chooseEndDiscard,primary:true}]};
   }
 
   switch (phase) {
@@ -2443,7 +2458,7 @@ function getLocalNextStep() {
       }
       guide.copy = guide.actions.length > 1
         ? 'Choose one action by sacrificing a Catalyst you own and control, or end your turn for free.'
-        : 'End your turn for free. If you hold more than seven cards, discard down to seven first.';
+        : 'End your turn for free. The game will prompt you if you need to discard.';
       break;
     }
   }
@@ -2621,7 +2636,7 @@ function renderAll() {
   renderFieldZones(me, opp);
   localDuelCues?.update(GS.duelCues, GS.players, {
     turn:GS.turn, activeSeat:GS.activePlayer, phase:GS.phaseName,
-    discardCount:GS.pendingDiscard?.remaining ?? 0, finished:GS.gameOver, canChoose:isMyTurn,
+    discardCount:GS.pendingDiscard?.remaining ?? 0, handLimit:HAND_LIMIT, finished:GS.gameOver, canChoose:isMyTurn,
     turnLabel:isHotSeatMode || isSandboxMode ? `Player ${GS.activePlayer + 1}’s Turn`
       : isMyTurn ? 'Your Turn' : isVsAIMode ? 'CPU Turn' : 'Opponent’s Turn'
   });
@@ -2879,7 +2894,7 @@ function renderActions(isMyTurn) {
   if (!isMyTurn) { panel.innerHTML = html + '<div style="color:var(--ash);font-size:.75rem">Opponent\'s turn...</div>'; return; }
 
   if (GS.pendingDiscard) {
-    panel.textContent = 'Choose cards from your hand to discard down to seven.';
+    panel.textContent = `Choose cards to discard to the ${HAND_LIMIT}-card limit.`;
     return;
   }
 

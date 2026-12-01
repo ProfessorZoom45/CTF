@@ -74,7 +74,7 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:2r
 </style>
 
 <script defer src="assets/js/embers-bg.js"></script>
-<script src="assets/js/ctf-config.js"></script>
+<script src="assets/js/ctf-config.js?v=end-cleanup-20261201"></script>
 <!-- OperatorStack: HTTPS-only guard (fixes crypto.subtle error + local-dev analytics pollution) -->
 <!-- OperatorStack: block local-dev environments (fixes /home/ path leakage + crypto.subtle errors) -->
 <script>
@@ -414,7 +414,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <tr><td style="color:var(--flame);font-weight:700">First Player</td><td>P1 draws normally on Turn 1 but CANNOT attack. Battle Phase skipped. <span class="locked">🔒</span></td></tr>
 <tr><td style="color:var(--flame);font-weight:700">Normal Spawns</td><td>1 per turn. Free for Rank 1–4. Rank 5–6 = 1 Tribute. Rank 7+ = 2 Tributes.</td></tr>
 <tr><td style="color:var(--flame);font-weight:700">Special Spawn Cap</td><td><span data-ctf="CTF_CONFIG.game.shotgun.maxSpecialSummonsPerTurn">5</span> per turn (hard cap). Each triggers the Shotgun Rule. <span class="locked">🔒</span></td></tr>
-<tr><td style="color:var(--flame);font-weight:700">Hand Limit</td><td><span data-ctf="ui.handLimit">7</span> at End Phase — player chooses which to discard <span class="locked">🔒</span></td></tr>
+<tr><td style="color:var(--flame);font-weight:700">Hand Limit</td><td><span data-ctf="ui.handLimit">8</span> at End Phase — player chooses which to discard <span class="locked">🔒</span></td></tr>
 <tr><td style="color:var(--flame);font-weight:700">Mandatory Attack</td><td>REMOVED / INACTIVE. Attacking is always optional. <span class="locked">🔒</span></td></tr>
 <tr><td style="color:var(--flame);font-weight:700">Platform</td><td>Online-only digital card game</td></tr>
 </table>
@@ -469,7 +469,7 @@ body.ctf-nav-pad { padding-top: 0; }
   <li><strong>Action.</strong> Normal Spawn or Set a Catalyst, use legal Tricks and effects, and Special Spawn when allowed.</li>
   <li><strong>Battle.</strong> Declare legal attacks and resolve responses. The first player skips Battle on their first turn.</li>
   <li><strong>Resolution.</strong> Finish pending effects and apply the results.</li>
-  <li><strong>End.</strong> Choose one legal paid action or pass, then discard down to seven if required before the next turn.</li>
+  <li><strong>End.</strong> Choose one legal paid action or end the turn for free. Follow any hand-limit prompt before the next turn.</li>
 </ol>
 </div>
 
@@ -598,7 +598,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <tr><td style="color:var(--flame);font-weight:700">RESCUE</td><td>1 eligible Catalyst → Void</td><td>Return 1 of YOUR OWN Catalysts from opponent's Box to your Deck (shuffled).</td></tr>
 <tr><td style="color:var(--flame);font-weight:700">DESTROY TRICK</td><td>1 eligible Catalyst → Void</td><td>Destroy 1 Trick on the field — yours or opponent's, face-up or face-down.</td></tr>
 </tbody></table>
-<p>After the End Phase action: discard to <span data-ctf="ui.handLimit">7</span> cards if over. Extraction, Rescue, and Destroy Trick require an eligible Catalyst as the cost. Great and non-Great Catalysts may be sacrificed. END TURN is always valid and costs nothing.</p>
+<p>After the End Phase action and any End Phase effects, discard one card at a time until you have <span data-ctf="ui.handLimit">8</span> cards or fewer. Resolve each discard’s effects before rechecking your hand. Shotgun draws during the opponent’s turn do not start cleanup. Extraction, Rescue, and Destroy Trick require an eligible Catalyst as the cost. Great and non-Great Catalysts may be sacrificed. END TURN is always valid and costs nothing.</p>
 </div>
 
 <div class="rule-section" id="card-types">
@@ -701,7 +701,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <tr><td>13</td><td>Position Change</td><td>Cannot change same turn spawned.</td></tr>
 <tr><td>14</td><td>Mandatory Atk</td><td>REMOVED. Attacking always optional.</td></tr>
 <tr><td>15</td><td>Win Priority</td><td>Chi KO > 7 Kills > 7 Extractions.</td></tr>
-<tr><td>16</td><td>Hand Discard</td><td>Player chooses which to discard to <span data-ctf="ui.handLimit">7</span>.</td></tr>
+<tr><td>16</td><td>Hand Discard</td><td>Player chooses which to discard to <span data-ctf="ui.handLimit">8</span>.</td></tr>
 <tr><td>17</td><td>2v2 Shared Chi</td><td>0 = entire team loses immediately.</td></tr>
 <tr><td>18</td><td>Normal Spawn</td><td>1/turn. Free Rank 1–4. Rank 5–6 = 1 Tribute. Rank 7+ = 2.</td></tr>
 <tr><td>19</td><td>End Phase</td><td>Choose Extraction / Rescue / Destroy Trick if you want to pay with an eligible Catalyst, or choose END TURN with no cost.</td></tr>

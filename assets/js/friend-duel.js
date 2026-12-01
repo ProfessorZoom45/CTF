@@ -16,7 +16,7 @@
     ['action','Action','Spawn Catalysts, Set cards or play Tricks.'],
     ['battle','Battle','Attack with a Catalyst in Pressure position.'],
     ['resolution','Resolution','You may change the position of one eligible Catalyst.'],
-    ['end','End','Choose an End Phase action or pass without paying. Discard to seven if required.']
+    ['end','End','Choose an End Phase action or pass without paying. Follow any hand-limit prompt.']
   ];
   let endpoint;
   try {
@@ -167,7 +167,7 @@
     render();
     duelCues?.update(next.duelCues, next.players, {
       turn:next.turn, activeSeat:next.activeSeat, phase:next.phase, finished:!!next.result,
-      discardCount:next.discardRemaining ?? (next.pendingDiscard ? next.players[next.seat].handCount - 7 : 0),
+      discardCount:next.discardRemaining ?? 0, handLimit:next.handLimit ?? window.CTF_CONFIG.game.handLimit,
       canChoose:next.activeSeat === next.seat,
       turnLabel:next.activeSeat === next.seat ? 'Your Turn' : 'Opponent’s Turn'
     });
@@ -488,12 +488,13 @@
       ? 'You have response priority. Play a legal Trick or pass.'
       : 'You have response priority. Pass to continue the Chain.';
     else if (view.pendingDiscard) {
-      const count = view.discardRemaining ?? view.players[view.seat].handCount - 7;
-      copy = `Choose ${count} ${count === 1 ? 'card' : 'cards'} to discard. Your turn ends when you have seven.`;
+      const count = view.discardRemaining;
+      const handLimit = view.handLimit ?? window.CTF_CONFIG.game.handLimit;
+      copy = `Discard ${count} ${count === 1 ? 'card' : 'cards'} to reach ${handLimit}. Resolve each card’s effects as you go.`;
     } else if (view.phase === 'end') {
       copy = actions.length > 1
         ? 'Choose one action by sacrificing a Catalyst you own and control, or end your turn for free.'
-        : 'End your turn for free. If you hold more than seven cards, discard down to seven first.';
+        : 'End your turn for free. The game will prompt you if you need to discard.';
     }
     const title = inChain ? 'Chain response' : `Next step · ${view.pendingDiscard ? 'Hand limit' : phase?.[1] || 'Your turn'}`;
     windows.update(inChain ? 'chain' : 'next',{key,title,copy:actionError || copy,actions,show:true});
@@ -561,7 +562,7 @@
       return;
     }
     if (pendingDiscard) {
-      prompt('Discard to Seven','discardForHandLimit',[setHand(Boolean)],{primary:true});
+      prompt('Choose a Card to Discard','discardForHandLimit',[setHand(Boolean)],{primary:true});
       return;
     }
     if (phase === 'draw' && !view.drawResolved) {

@@ -452,7 +452,7 @@ test("Inferno Takeover preserves position, ownership, and attachments and exclud
  const captured=p.catalysts[0];
  assert.equal(captured.position,'def');assert.equal(captured.owner,1);assert(q.catalysts[4].faceDown);
  assert.equal(getAttachedPalmTricks(s,captured).length,1);assert.equal(p.chi,9000);
- finalizeTurnSwitch(s);assert.equal(q.catalysts[3],captured);assert.equal(captured.atkMod,200);
+ endTurn(s);assert.equal(q.catalysts[3],captured);assert.equal(captured.atkMod,200);
  assert.equal(getAttachedPalmTricks(s,captured).length,1);
 `);
 test("Phoenix Soul doubles current Pressure then destroys without awarding a Kill",`
@@ -461,7 +461,7 @@ test("Phoenix Soul doubles current Pressure then destroys without awarding a Kil
  const pressure=getEffectivePressure(s,0,0);
  assert(activatePalmTrick(s,0,0,{mode:'double'}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
  assert.equal(getEffectivePressure(s,0,0),pressure*2);assert.equal(p.chi,8000);
- finalizeTurnSwitch(s);assert.equal(p.catalysts[0],null);assert(p.void.includes('anm-025-infernodragon'));assert.equal(p.kills,0);
+ endTurn(s);assert.equal(p.catalysts[0],null);assert(p.void.includes('anm-025-infernodragon'));assert.equal(p.kills,0);
 `);
 test("Face-up Toolbox shuffles one Equip in Ignition, once per turn, and loses its ability when destroyed",`
  const s=phase(fresh(),'action'), p=s.players[0];p.hand=['anm-001-toolbox','anm-022-rapier','anm-012-reversebladesword'];
@@ -548,7 +548,7 @@ test("Reverse Blade Sword counts as Sakabato for Himura’s direct attack and En
  const expected=Math.floor(getEffectivePressure(s,0,0)/2);
  assert(declareAttack(s,0,0,1,-1).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
  assert.equal(q.chi,10000-expected);assert(q.catalysts[0]);assert(p.catalysts[0]);
- finalizeTurnSwitch(s);assert.equal(p.catalysts[0],null);assert(p.void.includes('rkn-001-himurakenshin'));
+ endTurn(s);assert.equal(p.catalysts[0],null);assert(p.void.includes('rkn-001-himurakenshin'));
  assert.equal(s.duelCues.filter(cue=>cue.type==='destroy'&&cue.seat===0&&cue.zone===0).length,1);
 `);
 test("Sakabato suppresses defeated Catalyst effects and a non-Great attacker cannot earn a Road counter",`
@@ -838,6 +838,79 @@ test('double zero Chi draws before considering lower-priority scores',`
  checkWinConditions(s);
  assert.equal(s.log.length,logCount);
 `);
+test("Eight cards need no End Phase discard",`
+ const s=phase(fresh(),'end'),p=s.players[0];
+ p.hand=Array(8).fill('qa-mid');const initialVoid=p.void.length;
+ assert(endPhaseAction(s,0,'endTurn').ok);
+ assert.equal(s.activePlayer,1);assert.equal(s.phaseName,'turnStart');
+ assert.equal(p.hand.length,8);assert.equal(p.void.length,initialVoid);assert.equal(s.pendingDiscard,null);
+`);
+test("Nine cards require one discard after a paid End choice",`
+ const s=phase(fresh(),'end'),p=s.players[0],q=s.players[1];
+ p.hand=Array(9).fill('qa-mid');p.catalysts[0]=slot('qa-low');q.tricks[1]={cardId:'qa-trick',faceDown:true};
+ assert(endPhaseAction(s,0,'destroyTrick',0,{player:1,kind:'trick',zone:1}).ok);
+ assert.equal(p.catalysts[0],null);assert.equal(q.tricks[1],null);
+ assert.deepEqual(s.pendingDiscard,{playerIdx:0,remaining:1});assert.equal(s.phase,PHASES.indexOf('end'));
+ assert(!advancePhase(s).ok);assert(!discardForHandLimit(s,1,0).ok);assert(!discardForHandLimit(s,0,0.5).ok);
+ assert(!endPhaseAction(s,0,'endTurn').ok);
+ assert(discardForHandLimit(s,0,0).ok);
+ assert.equal(p.hand.length,8);assert.equal(p.void.at(-1),'qa-mid');assert.equal(s.activePlayer,1);
+`);
+test("A discard effect that draws two triggers two more required discards",`
+ const start=phase(fresh(),'end');start.players[0].hand=Array(9).fill('qa-mid');
+ assert(endPhaseAction(start,0,'endTurn').ok);
+ const s=deserializeState(serializeState(start)),p=s.players[0], original=applyDrawDiscardHooks;
+ let discarded=0;
+ applyDrawDiscardHooks=(state,seat,count,reason)=>{
+   original(state,seat,count,reason);
+   if (reason==='discard' && ++discarded===1) {drawCard(state,seat);drawCard(state,seat);}
+ };
+ try {
+   assert(discardForHandLimit(s,0,0).ok);
+   assert.equal(p.hand.length,10);assert.deepEqual(s.pendingDiscard,{playerIdx:0,remaining:2});
+   assert.equal(s.activePlayer,0);assert.equal(s.phaseName,'end');
+   assert(discardForHandLimit(s,0,0).ok);assert.equal(s.pendingDiscard.remaining,1);
+   assert(discardForHandLimit(s,0,0).ok);
+   assert.equal(discarded,3);assert.equal(p.hand.length,8);assert.equal(s.activePlayer,1);
+ } finally {applyDrawDiscardHooks=original;}
+`);
+test("Shotgun can put the non-active seat over eight without starting cleanup",`
+ const s=phase(fresh(),'action'),opponent=s.players[1];
+ opponent.hand=Array(8).fill('qa-mid');
+ assert(specialSummonToZone(s,0,'qa-mid',0,'QA').ok);
+ assert.equal(opponent.hand.length,9);assert.equal(s.pendingDiscard,null);
+ assert(!discardForHandLimit(s,1,0).ok);
+ s.phase=PHASES.indexOf('end');s.phaseName='end';
+ assert(endPhaseAction(s,0,'endTurn').ok);
+ assert.equal(s.activePlayer,1);assert.equal(opponent.hand.length,9);assert.equal(s.pendingDiscard,null);
+ s.phase=PHASES.indexOf('end');s.phaseName='end';
+ assert(endPhaseAction(s,1,'endTurn').ok);assert.deepEqual(s.pendingDiscard,{playerIdx:1,remaining:1});
+`);
+test("Timed End effects run before hand cleanup and only once",`
+ const s=phase(fresh(),'end'),p=s.players[0];
+ p.hand=Array(8).fill('qa-mid');p.catalysts[0]={...slot('qa-mid'),_destroyAtEndTurn:true};
+ const original=runOnSelfDestroyed;
+ let effects=0;
+ runOnSelfDestroyed=(state,seat,id,ctx)=>{
+   original(state,seat,id,ctx);
+   if (ctx.reason==='End Phase') {effects++;drawCard(state,seat);}
+ };
+ try{
+   assert(endPhaseAction(s,0,'endTurn').ok);assert.equal(effects,1);
+   assert.equal(s.pendingDiscard.remaining,1);
+   assert(discardForHandLimit(s,0,0).ok);assert.equal(effects,1);assert.equal(s.activePlayer,1);
+ }finally{runOnSelfDestroyed=original;}
+`);
+test("A saved seven-card cleanup resumes at eight without reusing the End choice",`
+ const old=phase(fresh(),'end');delete old.endCleanupStage;
+ old.phase=PHASES.length;old.players[0].hand=Array(8).fill('qa-mid');
+ old.pendingDiscard={playerIdx:0,remaining:1};
+ const s=deserializeState(serializeState(old));
+ assert.equal(s.phase,PHASES.indexOf('end'));assert.equal(s.pendingDiscard,null);
+ assert(!endPhaseAction(s,0,'extraction').ok);
+ assert(endPhaseAction(s,0,'endTurn').ok);assert.equal(s.players[0].hand.length,8);
+ assert.equal(s.activePlayer,1);
+`);
 test('state serialization preserves Sets and hash',`const s=fresh();s.players[0].summonedThisTurn.add(2);const copy=deserializeState(serializeState(s));assert(copy.players[0].summonedThisTurn.has(2));assert.equal(computeStateHash(s),computeStateHash(copy));`);
 test('invalid deck size and unknown IDs rejected',`assert.equal(CTFDeckUtils.validateDeck({main:['bad'],fusion:[],side:[]}).ok,false);`);
 test('all five official starter decks validate against the shared card data',`assert.equal(CTF_STARTER_DECKS.length,5);for(const deck of CTF_STARTER_DECKS){const result=CTFDeckUtils.validateDeck(deck,CTF_CARDS);assert(result.ok,deck.name+': '+result.errors.join(';'));}`);
@@ -854,6 +927,15 @@ async function finish() {
   const result=await vm.runInContext(`(async()=>{const s=phase(fresh(),'draw');s.activePlayer=1;CTF_AI.configure({thinkMs:0});for(let n=0;n<10 && s.activePlayer===1;n++){await CTF_AI.takeTurn(s,1);if(s.waitingForResponse && s.currentResponder===0)passChain(s,0);}return {active:s.activePlayer,spawned:s.players[1].catalysts.filter(Boolean).length,turn:s.turn};})()`,context);
   assert.equal(result.active,0);assert.equal(result.spawned,1);assert.equal(result.turn,3);passed++;console.log('PASS CPU draws, spawns, attacks and finishes a complete turn');
  }catch(error){failed++;console.log('FAIL CPU complete turn: '+error.stack);}
+ try {
+  const result=await vm.runInContext(`(async()=>{
+    const s=phase(fresh(),'end');s.activePlayer=1;
+    s.players[1].hand=Array(9).fill('qa-mid');
+    await CTF_AI.takeTurn(s,1);
+    return {active:s.activePlayer,hand:s.players[1].hand.length,stage:s.endCleanupStage};
+  })()`,context);
+  assert.deepEqual({...result},{active:0,hand:8,stage:null});passed++;console.log('PASS CPU uses the same End cleanup at nine cards');
+ }catch(error){failed++;console.log('FAIL CPU End cleanup: '+error.message);}
  if (process.argv.includes('--simulate')) {
   const simulation = await vm.runInContext(`(async()=>{
     CTF_AI.configure({thinkMs:0});

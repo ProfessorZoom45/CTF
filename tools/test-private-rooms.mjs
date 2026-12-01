@@ -205,3 +205,41 @@ next = await accepted(host,{type:'resolutionFlipPosition',zoneIdx:0},next);
 assert.equal(next.players[0].catalysts[0].faceDown,false);
 assert.deepEqual(next.choices.positionChanges,[]);
 console.log('PASS only the active seat sees eligible Resolution changes and a previous turn’s Set can flip once');
+
+let checkedEight = false;
+let checkedNine = false;
+const seatSessions = [host,guest];
+for (let turn = 0; turn < 10 && !checkedNine; turn++) {
+  const player = next.activeSeat;
+  const session = seatSessions[player];
+  if (next.seat !== player) next = (await request(root+'/events',{seat:session})).view;
+  if (next.phase === 'turnStart') {
+    next = await advanceTo(session,next,'draw');
+    next = await accepted(session,{type:'drawPhaseClick'},next);
+  }
+  next = await advanceTo(session,next,'end');
+  assert.equal(next.handLimit,8);
+  const handCount = next.players[player].handCount;
+  next = await accepted(session,{type:'endPhaseAction',action:'endTurn'},next);
+  if (handCount === 8) {
+    assert.equal(next.activeSeat,1-player);
+    assert.equal(next.discardRemaining,0);
+    checkedEight = true;
+  } else if (handCount === 9) {
+    assert.equal(next.activeSeat,player);
+    assert.equal(next.phase,'end');
+    assert.equal(next.pendingDiscard,true);
+    assert.equal(next.discardRemaining,1);
+    const observer = (await request(root+'/events',{seat:seatSessions[1-player]})).view;
+    assert.equal(observer.pendingDiscard,false);
+    assert.equal(observer.discardRemaining,1);
+    assert.equal((await act(seatSessions[1-player],{type:'discardForHandLimit',handIdx:0},next.revision)).status,400);
+    next = await accepted(session,{type:'discardForHandLimit',handIdx:0},next);
+    assert.equal(next.activeSeat,1-player);
+    assert.equal(next.players[player].handCount,8);
+    assert.equal(next.discardRemaining,0);
+    checkedNine = true;
+  }
+}
+assert(checkedEight && checkedNine);
+console.log('PASS the online referee changes turns at eight and requires a discard at nine');

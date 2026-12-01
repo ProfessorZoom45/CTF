@@ -69,7 +69,7 @@ footer{background:var(--coal);border-top:1px solid rgba(255,106,0,.1);padding:2r
 </style>
 
 <script defer src="assets/js/embers-bg.js"></script>
-<script src="assets/js/ctf-config.js"></script>
+<script src="assets/js/ctf-config.js?v=end-cleanup-20261201"></script>
 <!-- OperatorStack: HTTPS-only guard (fixes crypto.subtle error + local-dev analytics pollution) -->
 <!-- OperatorStack: block local-dev environments (fixes /home/ path leakage + crypto.subtle errors) -->
 <script>
@@ -357,7 +357,7 @@ const TERMS=[
 {term:"Destroy Trick",def:CTF_UI.destroyTrickSummary,locked:true},
 {term:"Direct Attack",def:"Attacking the opponent's Chi directly. Only possible when ALL opponent Catalyst Zones are empty. Tricks in Trick Card Zones — including Libra Zone cards treated as Tricks — do NOT block direct attacks. Damage = your full Pressure stat.",locked:true},
 {term:"Draw Phase",def:"Phase 2. Draw one card from the Main Deck. Skip the draw if your deck is empty.",locked:true},
-{term:"End Phase",def:`Phase 7. Choose one locked action: Extraction, Rescue, Destroy Trick, or END TURN. Extraction, Rescue, and Destroy Trick require an eligible Catalyst as the cost. END TURN does not. Then discard to ${CTF_UI.handLimit} cards.`,locked:true},
+{term:"End Phase",def:`Phase 7. Choose one locked action: Extraction, Rescue, Destroy Trick, or END TURN. Extraction, Rescue, and Destroy Trick require an eligible Catalyst as the cost. END TURN does not. After End Phase effects resolve, discard one at a time to ${CTF_UI.handLimit} cards or fewer. Recheck after each discard’s effects.`,locked:true},
 {term:"End Turn",def:CTF_UI.endTurnSummary,locked:true},
 {term:"Extraction",def:CTF_UI.extractionSummary,locked:true},
 {term:"7 Extractions",def:"Win by extracting seven opponent-owned Catalysts from your Box across your End Phases."},

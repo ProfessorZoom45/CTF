@@ -7,7 +7,7 @@
 const ENGINE_CFG = (typeof window !== 'undefined' && window.CTF_CONFIG && window.CTF_CONFIG.game) ? window.CTF_CONFIG.game : {};
 const STARTING_CHI = ENGINE_CFG.startingChi ?? 10000;
 const STARTING_HAND = ENGINE_CFG.startingHand ?? 5;
-const HAND_LIMIT = ENGINE_CFG.handLimit ?? 7;
+const HAND_LIMIT = ENGINE_CFG.handLimit ?? 8;
 const MAX_CATALYSTS = 5;
 const MAX_TRICKS = 5; // 3 trick + 2 libra
 const MAX_SPECIAL_SUMMONS = ENGINE_CFG.shotgun?.maxSpecialSummonsPerTurn ?? 5;
@@ -248,6 +248,7 @@ function createGameState(p1Deck, p2Deck) {
     currentResponder: null,
     consecutivePasses: 0,
     pendingDiscard: null,
+    endCleanupStage: null,
     _effectsUsed: {},   // per-turn effect usage tracker
     _manualSummonContext: null,
   };
@@ -4814,13 +4815,10 @@ function setLastBattleResult(state, data) {
 function advancePhase(state) {
   if (state.gameOver || state.waitingForResponse || state.pendingDiscard || getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending action before advancing.'};
   if (state.phaseName === 'draw' && !state.players[state.activePlayer]._drawPhaseResolved) return {ok:false,msg:'Draw or skip the empty Deck before continuing.'};
+  if (state.phaseName === 'end') return endPhaseAction(state,state.activePlayer,'endTurn');
+  if (!PHASES[state.phase + 1]) return {ok:false,msg:'The current phase cannot advance.'};
   const prevPhase = PHASE_NAMES[state.phase] || 'unknown';
   state.phase++;
-  if (state.phase >= PHASES.length) {
-    addLog(state, `[DEBUG] Phase overflow past ${prevPhase}. Ending turn for P${state.activePlayer+1}.`);
-    endTurn(state);
-    return;
-  }
   state.phaseName = PHASES[state.phase];
   addLog(state, `[DEBUG] Phase transition: ${prevPhase} → ${PHASE_NAMES[state.phase]}`);
   executePhaseAuto(state);
@@ -4929,10 +4927,8 @@ function executePhaseAuto(state) {
   }
 }
 
-function finalizeTurnSwitch(state) {
+function resolveEndPhaseEffects(state) {
   resolveHyottokoBurns(state);
-  // Clear per-turn skip flag so it doesn't leak between turns.
-  state._p1BattleSkipPending = false;
   const p = state.activePlayer;
   const pState = state.players[p];
 
@@ -4975,6 +4971,14 @@ function finalizeTurnSwitch(state) {
     }
   }
 
+  checkWinConditions(state);
+}
+
+function finalizeTurnSwitch(state) {
+  state.endCleanupStage = null;
+  state._p1BattleSkipPending = false;
+  const p = state.activePlayer;
+  const pState = state.players[p];
   pState.summonedThisTurn = new Set();
   pState.posChanged = new Set();
   for (const player of state.players) {
@@ -5011,41 +5015,52 @@ function finalizeTurnSwitch(state) {
   executePhaseAuto(state);
 }
 
-function getDiscardCountForLimit(state, playerIdx) {
-  const p = state.players[playerIdx];
-  return Math.max(0, p.hand.length - HAND_LIMIT);
+function refreshEndDiscard(state) {
+  const playerIdx = state.activePlayer;
+  const remaining = Math.max(0,state.players[playerIdx].hand.length - HAND_LIMIT);
+  state.pendingDiscard = remaining > 0 ? {playerIdx,remaining} : null;
+  return remaining;
+}
+
+function resolveEndCleanup(state) {
+  state.pendingDiscard = null;
+  if (state.gameOver || state.waitingForResponse || getAnmChoiceSeat(state) !== null) return {ok:true};
+
+  if (state.endCleanupStage === 'effects') {
+    state.endCleanupStage = 'discard';
+    resolveEndPhaseEffects(state);
+    if (state.gameOver || state.waitingForResponse || getAnmChoiceSeat(state) !== null) return {ok:true};
+  }
+
+  const remaining = refreshEndDiscard(state);
+  if (remaining) {
+    addLog(state,`P${state.activePlayer + 1} must discard ${remaining} ${remaining === 1 ? 'card' : 'cards'} to reach the hand limit.`);
+  } else finalizeTurnSwitch(state);
+  return {ok:true};
 }
 
 function discardForHandLimit(state, playerIdx, handIdx) {
-  if (!state.pendingDiscard || state.pendingDiscard.playerIdx !== playerIdx) {
-    return { ok: false, msg: 'No discard is pending.' };
+  if (state.gameOver || state.phaseName !== 'end' || state.activePlayer !== playerIdx ||
+      state.waitingForResponse || getAnmChoiceSeat(state) !== null || state.pendingDiscard?.playerIdx !== playerIdx) {
+    return {ok:false,msg:'No hand-limit discard is pending for you.'};
   }
-  const p = state.players[playerIdx];
-  if (handIdx < 0 || handIdx >= p.hand.length) {
-    return { ok: false, msg: 'Invalid hand card selected.' };
+  const player = state.players[playerIdx];
+  if (!Number.isInteger(handIdx) || handIdx < 0 || handIdx >= player.hand.length) {
+    return {ok:false,msg:'Invalid hand card selected.'};
   }
-  const discarded = p.hand.splice(handIdx, 1)[0];
-  p.void.push(discarded);
-  const card = getCard(discarded);
-  state.pendingDiscard.remaining = Math.max(0, state.pendingDiscard.remaining - 1);
-  addLog(state, `P${playerIdx+1} discarded ${card ? card.name : 'a card'} (hand limit).`);
-  applyDrawDiscardHooks(state, playerIdx, 1, 'discard');
 
-  if (state.pendingDiscard.remaining <= 0 || p.hand.length <= HAND_LIMIT) {
-    finalizeTurnSwitch(state);
-  }
-  return { ok: true, discarded };
+  const [discarded] = player.hand.splice(handIdx,1);
+  player.void.push(discarded);
+  addLog(state,`P${playerIdx + 1} discarded ${getCard(discarded)?.name || 'a card'} (hand limit).`);
+  applyDrawDiscardHooks(state,playerIdx,1,'discard');
+  resolveEndCleanup(state);
+  return {ok:true,discarded};
 }
 
 function endTurn(state) {
-  const p = state.activePlayer;
-  const discardCount = getDiscardCountForLimit(state, p);
-  if (discardCount > 0) {
-    state.pendingDiscard = { playerIdx: p, remaining: discardCount };
-    addLog(state, `P${p+1} must discard ${discardCount} card${discardCount === 1 ? '' : 's'} to reach the hand limit.`);
-    return;
-  }
-  finalizeTurnSwitch(state);
+  if (state.gameOver) return {ok:true};
+  state.endCleanupStage ??= 'effects';
+  return resolveEndCleanup(state);
 }
 
 // ── SPAWNING ──
@@ -5493,16 +5508,18 @@ function resolveAnmChoice(state, seat, value) {
   const choice = getAnmChoice(state,seat);
   if (!choice?.options.some(option=>option.value === value)) return {ok:false,msg:'Choose one of the current effect options.'};
   const entry = state.pendingAnm.shift();
-  if (value === null) return {ok:true};
-  if (entry.kind !== 'aoshi') resolveAnmDeckSearch(state,entry,value);
-  else if (entry.first === undefined) state.pendingAnm.unshift({...entry,seat:1-seat,first:value});
-  else {
-    const hooks = [];
-    destroyCatalystByEffect(state,1-seat,entry.first,choice.title,hooks);
-    destroyCatalystByEffect(state,seat,value,choice.title,hooks);
-    for (const hook of hooks) hook();
+  if (value !== null) {
+    if (entry.kind !== 'aoshi') resolveAnmDeckSearch(state,entry,value);
+    else if (entry.first === undefined) state.pendingAnm.unshift({...entry,seat:1-seat,first:value});
+    else {
+      const hooks = [];
+      destroyCatalystByEffect(state,1-seat,entry.first,choice.title,hooks);
+      destroyCatalystByEffect(state,seat,value,choice.title,hooks);
+      for (const hook of hooks) hook();
+    }
   }
   checkWinConditions(state);
+  if (state.endCleanupStage) resolveEndCleanup(state);
   checkNoProgressDraw(state);
   return {ok:true};
 }
@@ -6256,7 +6273,9 @@ function passChain(state, playerIdx) {
   state.consecutivePasses += 1;
   addLog(state, `P${playerIdx+1} passed response.`);
   if (state.consecutivePasses >= 2) {
-    return resolveChain(state);
+    const result = resolveChain(state);
+    if (result?.ok && state.endCleanupStage) resolveEndCleanup(state);
+    return result;
   }
   state.currentResponder = 1 - playerIdx;
   addLog(state, `Response window: P${state.currentResponder + 1} may respond.`);
@@ -6802,6 +6821,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
 
 // ── END PHASE ACTIONS ──
 function getEligibleCatalysts(state, playerIdx) {
+  if (state.endCleanupStage) return [];
   const p = state.players[playerIdx];
   const eligible = [];
   for (let i = 0; i < 5; i++) {
@@ -6836,15 +6856,17 @@ function getEligibleBoxTargets(state, playerIdx, action) {
 
 function endPhaseAction(state, playerIdx, action, sacrificeZone, targetIdx) {
   if (state.gameOver || state.phaseName !== 'end' || state.activePlayer !== playerIdx || state.waitingForResponse || state.pendingDiscard) return { ok:false, msg:'End Phase actions require your End Phase with no pending response.' };
-  if (!['endTurn','skip','extraction','rescue','destroyTrick'].includes(action)) return { ok:false, msg:'Unknown End Phase action.' };
+  if (!['endTurn','skip','extraction','rescue','destroyTrick'].includes(action)) return {ok:false,msg:'Unknown End Phase action.'};
+  if (state.endCleanupStage) {
+    return action === 'endTurn' ? resolveEndCleanup(state) : {ok:false,msg:'Continue the current End Phase cleanup.'};
+  }
   const p = state.players[playerIdx];
   const opp = state.players[1 - playerIdx];
 
   if (action === 'endTurn') {
     if (ENGINE_CFG.endPhase?.allowFreeEndTurn) {
       addLog(state, `P${playerIdx+1} chose: End Turn.`);
-      advancePhase(state);
-      return { ok: true };
+      return endTurn(state);
     }
     return { ok: false, msg: 'END TURN is disabled by the current rules config.' };
   }
@@ -6853,8 +6875,7 @@ function endPhaseAction(state, playerIdx, action, sacrificeZone, targetIdx) {
     const eligibleNow = getEligibleCatalysts(state, playerIdx);
     if (eligibleNow.length) return { ok: false, msg: 'You still have eligible Catalysts and must choose Extraction, Rescue, or Destroy Trick.' };
     addLog(state, `P${playerIdx+1} has no eligible Catalyst for End Phase cost. End Phase skipped.`);
-    advancePhase(state);
-    return { ok: true };
+    return endTurn(state);
   }
 
   const eligible = getEligibleCatalysts(state, playerIdx);
@@ -6904,8 +6925,7 @@ function endPhaseAction(state, playerIdx, action, sacrificeZone, targetIdx) {
     recordDuelCue(state, 'destroyTrick', playerIdx, {targetSeat:targetIdx.player, zone:targetIdx.kind === 'field' ? -1 : targetIdx.zone});
   }
 
-  advancePhase(state);
-  return { ok: true };
+  return endTurn(state);
 }
 
 // ── WIN CONDITIONS ──
@@ -6941,6 +6961,8 @@ function checkWinConditions(state) {
 
 function finishDuel(state, winner, reason) {
   state.gameOver = true;
+  state.pendingDiscard = null;
+  state.endCleanupStage = null;
   state.winner = winner;
   state.winReason = reason;
   addLog(state, winner < 0 ? `Draw: ${reason}.` : `🏆 P${winner+1} WINS by ${reason}!`);
@@ -6955,10 +6977,17 @@ function serializeState(state) {
 }
 
 function deserializeState(data) {
-  return JSON.parse(JSON.stringify(data), (key, value) => {
+  const state = JSON.parse(JSON.stringify(data), (key, value) => {
     if (value && value.__set) return new Set(value.__set);
     return value;
   });
+  if (state?.pendingDiscard && !state.endCleanupStage && state.phaseName === 'end') {
+    // Older rooms saved the first discard count and had not run final End effects.
+    state.phase = PHASES.indexOf('end');
+    state.endCleanupStage = 'effects';
+    refreshEndDiscard(state);
+  }
+  return state;
 }
 
 function computeStateHash(state) {

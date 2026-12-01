@@ -18,6 +18,7 @@ const refereeRules = new Script(`
       return state;
     },
     clone(state) { return deserializeState(serializeState(state)); },
+    handLimit:HAND_LIMIT,
     advancePhase, handleDrawPhaseClick, normalSummon, setCatalyst, setTrick,
     declareAttack, passChain, queueConcealedResponse, endPhaseAction,
     discardForHandLimit, changeCatalystPositionInResolution, getCatalystPositionChangeError, finishDuel,
@@ -66,6 +67,7 @@ export function viewForSeat(state, seat, revision, events, rules) {
     effectChoice:rules?.getAnmChoice(state,seat) ?? null,
     pendingDiscard:state.pendingDiscard?.playerIdx === seat,
     discardRemaining:state.pendingDiscard?.remaining ?? 0,
+    handLimit:rules?.handLimit,
     drawResolved:!!state.players[seat]._drawPhaseResolved,
     skippedBattle:!!state._p1BattleSkipPending,
     result:state.gameOver ? { winner:state.winner, reason:state.winReason || 'Duel ended' } : null,

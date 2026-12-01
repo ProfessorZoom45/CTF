@@ -9,7 +9,7 @@
     action: 'Action Phase: spawn, set Tricks, activate Palm Tricks, change one eligible position, Libra/Fusion if available.',
     battle: 'Battle Phase: attacks are optional. Player 1 cannot attack on their first turn.',
     resolution: 'Resolution Phase: battle outcomes, Chi damage, Box/Void movement, and win checks finalize.',
-    end: 'End Phase: choose one action if eligible, then discard down to 7 cards.'
+    end: `Choose an End Phase action, then follow any prompt to discard to ${window.CTF_CONFIG.game.handLimit} cards.`
   };
 
   const WIN_TIPS = {

@@ -28,7 +28,7 @@
       ],
       startingChi: 10000,
       startingHand: 5,
-      handLimit: 7,
+      handLimit: 8,
       draw: {
         emptyDeckEndsGame: false,
         emptyDeckBehavior: 'Skip draw and continue'

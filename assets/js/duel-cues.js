@@ -96,10 +96,10 @@
       }
       const turned = !previous || previous.activeSeat !== flow.activeSeat || previous.turn !== flow.turn;
       let notice;
-      if (flow.discardCount && (!previous?.discardCount || turned)) {
+      if (flow.discardCount && (turned || flow.discardCount > (previous?.discardCount ?? 0))) {
         const cards = flow.discardCount === 1 ? 'card' : 'cards';
         notice = {type:'handLimit', title:'Hand Limit', copy:flow.canChoose
-          ? `Discard ${flow.discardCount} ${cards} to reach seven.`
+          ? `Discard ${flow.discardCount} ${cards} to reach ${flow.handLimit ?? window.CTF_CONFIG.game.handLimit}.`
           : 'Waiting for the active player to discard.'};
       } else if (flow.phase === 'end' && (turned || previous.phase !== 'end')) {
         notice = {type:'end', title:'End Phase', copy:flow.canChoose
