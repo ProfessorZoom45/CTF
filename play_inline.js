@@ -60,6 +60,7 @@ const localDuelCues = window.CTF_DUEL_CUES?.attach(document.getElementById('game
   const side = cue.seat === myPlayer ? 'my' : 'opp';
   const other = side === 'my' ? 'opp' : 'my';
   if (cue.type === 'turn') return [$(side + '-num')?.parentElement];
+  if (cue.type === 'specialSpawn') return [$(side + '-special-spawns')];
   if (cue.type === 'rescue') return [$(side + '-deck-c')?.closest('.playmat-slot'), $(other + '-box-c')?.closest('.playmat-slot')];
   if (cue.type === 'destroyTrick') {
     const target = cue.targetSeat === myPlayer ? 'my' : 'opp';
@@ -686,7 +687,9 @@ function startVsAIFreePlay(){
 // Drive the AI when it's its turn. Re-entrant guard via aiTurnInFlight.
 function vsAITick(){
   if(!isVsAIMode || !GS || GS.gameOver) return;
-  if(GS.activePlayer === myPlayer && !(GS.waitingForResponse && GS.currentResponder !== myPlayer)) return;
+  const deciding = getAnmChoiceSeat(GS);
+  if (deciding === myPlayer) return;
+  if (deciding === null && GS.activePlayer === myPlayer && !(GS.waitingForResponse && GS.currentResponder !== myPlayer)) return;
   if(aiTurnInFlight) return;                          // already running
   if(typeof window.CTF_AI === 'undefined') return;    // brain not loaded
   aiTurnInFlight = true;
@@ -1304,7 +1307,10 @@ function applyActionLocal(action, expectedPlayer = null) {
     case 'libraSummon': result = libraSummon(GS, action.player, action.handIdxs, action.zoneIdxs); break;
     case 'fusionSummon': result = fusionSummon(GS, action.player, action.fusionDeckIdx, action.zone); break;
     case 'fusionSummonDetailed': result = fusionSummonDetailed(GS, action.player, action.fusionDeckIdx, action.zone, action.fieldIdxs, action.handIdxs, action.removeMode, action.manual); break;
+    case 'queueQuickPalmResponse': result = queueQuickPalmResponse(GS,action.player,action.handIdx); break;
     case 'queueConcealedResponse': result = queueConcealedResponse(GS, action.player, action.zone, action.manual); break;
+    case 'resolveAnmChoice': result = resolveAnmChoice(GS, action.player, action.value); break;
+    case 'activateUltimatePrice': result = activateUltimatePrice(GS, action.player, action.zone); break;
     case 'toolboxIgnition': result = activateToolboxIgnition(GS, action.player, action.handIdx); break;
     case 'activateRoadToGreatness': result = activateRoadToGreatnessSearch(GS, action.player, action.payload); break;
     case 'activateAceCopy': result = activateAceCopyAbility(GS, action.player, action.targetPlayer, action.targetZone); break;
@@ -1575,16 +1581,7 @@ function showCurrentCardEffectInfo() {
 }
 
 function isPalmNeedingManualChoice(card) {
-  if (!card) return false;
-  const name = String(card.name || '').toLowerCase();
-  return [
-    "terra's past",
-    "hyottoko's burn",
-    "aoshi's commands",
-    'reverse blade sword',
-    'ultimate price',
-    'phoenix soul'
-  ].includes(name);
+  return card?.id === 'anm-003-phoenixsoul' || Boolean(getEquipPalmSpec(card));
 }
 
 function chooseForgeTrickTarget(card, onReady) {
@@ -1605,9 +1602,9 @@ function chooseForgeTrickTarget(card, onReady) {
 function preparePalmActivation(card, sourceCtx, onReady) {
   if (card?.practiceNote) return chooseForgeTrickTarget(card, onReady);
   if (getEquipPalmSpec(card)) {
-    const zones = getEquipPalmTargets(GS, myPlayer);
-    if (!zones.length) return showToast('Choose a face-up Catalyst you control that can take another Equip.');
-    const player = GS.players[myPlayer];
+    const zones = getEquipPalmTargets(GS, myPlayer, card);
+    if (!zones.length) return showToast('Choose a legal face-up Catalyst for this Equip Trick.');
+    const player = GS.players[getEquipTargetSeat(myPlayer, card)];
     return openChoiceModal(displayCardName(card), 'Choose one face-up Catalyst to equip.', zones.map(zone => ({
       label: `C${zone + 1} — ${displayCardName(getCard(player.catalysts[zone].cardId))}`
     })), index => {
@@ -1617,51 +1614,8 @@ function preparePalmActivation(card, sourceCtx, onReady) {
   }
   if (!card || !isPalmNeedingManualChoice(card)) return onReady(null);
   const me = GS.players[myPlayer];
-  const opp = GS.players[1 - myPlayer];
   const name = String(card.name || '').toLowerCase();
 
-  const ownCats = me.catalysts.map((slot, zone) => slot ? { slot, zone, card: getCard(slot.cardId) } : null).filter(Boolean);
-  const oppCats = opp.catalysts.map((slot, zone) => slot ? { slot, zone, card: getCard(slot.cardId) } : null).filter(Boolean);
-
-  const chooseZone = (title, subtitle, items, mapFn) => {
-    if (!items.length) return onReady(null);
-    openChoiceModal(title, subtitle, items.map(item => mapFn(item)), (pickIdx) => {
-      closeChoiceModal();
-      onReady({ targetZone: items[pickIdx].zone });
-    });
-  };
-
-  if (name === "terra's past") {
-    const targets = ownCats.filter(x => cardNameHas(x.card, 'terra'));
-    return chooseZone("Terra's Past", 'Choose a Terra Catalyst to equip.', targets, x => ({ label: `Zone C${x.zone + 1} — ${x.card?.name || 'Unknown'}`, meta: `Pressure ${x.card?.pr || 0} · Counter Pressure ${x.card?.cp || 0}` }));
-  }
-  if (name === "hyottoko's burn") {
-    return chooseZone("Hyottoko's Burn", 'Choose an opponent Catalyst to weaken.', oppCats, x => ({ label: `Opp C${x.zone + 1} — ${x.card?.name || 'Unknown'}`, meta: `Pressure ${x.card?.pr || 0} · Counter Pressure ${x.card?.cp || 0}` }));
-  }
-  if (name === "aoshi's commands") {
-    if (!ownCats.length || !oppCats.length) return onReady(null);
-    return openChoiceModal("Aoshi's Commands", 'Choose your Catalyst to destroy first.', ownCats.map(x => ({ label: `Your C${x.zone + 1} — ${x.card?.name || 'Unknown'}`, meta: `Pressure ${x.card?.pr || 0} · Counter Pressure ${x.card?.cp || 0}` })), (selfPickIdx) => {
-      const selfZone = ownCats[selfPickIdx].zone;
-      closeChoiceModal();
-      openChoiceModal("Aoshi's Commands", 'Choose the opponent Catalyst to destroy.', oppCats.map(x => ({ label: `Opp C${x.zone + 1} — ${x.card?.name || 'Unknown'}`, meta: `Pressure ${x.card?.pr || 0} · Counter Pressure ${x.card?.cp || 0}` })), (oppPickIdx) => {
-        const oppZone = oppCats[oppPickIdx].zone;
-        closeChoiceModal();
-        onReady({ selfZone, oppZone });
-      });
-    });
-  }
-  if (name === 'reverse blade sword') {
-    const targets = ownCats.filter(x => cardNameHas(x.card, 'himura'));
-    return chooseZone('Reverse Blade Sword', 'Choose a Himura Catalyst to equip.', targets, x => ({ label: `Zone C${x.zone + 1} — ${x.card?.name || 'Unknown'}`, meta: `Pressure ${x.card?.pr || 0} · Counter Pressure ${x.card?.cp || 0}` }));
-  }
-  if (name === 'ultimate price') {
-    const targets = me.deck.map((id, idx) => ({ idx, card: getCard(id) })).filter(x => x.card && x.card.cardType === 'Catalyst' && Number(x.card.cp || 0) <= 2000);
-    if (!targets.length) return onReady(null);
-    return openChoiceModal('Ultimate Price', 'Choose a Deck Catalyst with 2000 or less Counter Pressure.', targets.map(x => ({ label: x.card.name, meta: `Deck #${x.idx + 1} · Pressure ${x.card.pr || 0} / ${x.card.cp || 0}` })), (pickIdx) => {
-      closeChoiceModal();
-      onReady({ deckIdx: targets[pickIdx].idx });
-    });
-  }
   if (name === 'phoenix soul') {
     const fireVoid = me.void.map((id, idx) => ({ idx, card: getCard(id) })).filter(x => x.card && x.card.cardType === 'Catalyst' && cardHasAlignment(x.card, 'Fire'));
     const modes = [
@@ -1765,18 +1719,51 @@ function startToolboxIgnition() {
 }
 
 function startRoadToGreatnessSearch() {
-  const me = GS.players[myPlayer];
-  const deckTargets = me.deck.map((id, idx) => ({ idx, card: getCard(id), source: 'deck' })).filter(x => x.card && x.card.cardType === 'Catalyst' && cardNameHas(x.card, 'the great'));
-  const voidTargets = me.void.map((id, idx) => ({ idx, card: getCard(id), source: 'void' })).filter(x => x.card && x.card.cardType === 'Catalyst' && cardNameHas(x.card, 'the great'));
-  const all = [...deckTargets, ...voidTargets];
-  if (!all.length) return showToast('No valid "The Great" target is in your Deck or Void.');
-  openChoiceModal('Road To Greatness', 'Choose a "The Great" Catalyst from your Deck or Void to add to your hand.', all.map(x => ({ label: x.card.name, meta: `${x.source.toUpperCase()} #${x.idx + 1}`, sensitive:true, hiddenLabel:'The Great Candidate', hiddenMeta:`${x.source.toUpperCase()} #${x.idx + 1}` })), (pickIdx) => {
-    const pick = all[pickIdx];
+  const player = GS.players[myPlayer];
+  const available = getAnmActionOptions(GS,myPlayer).road;
+  if (!available) return showToast('Road To Greatness needs two counters.');
+  const targets = [
+    ...(available.deck ? [{label:'Search Main Deck',payload:{source:'deck'}}] : []),
+    ...available.void.map(idx => ({label:getCard(player.void[idx]).name,meta:'Void',payload:{source:'void',idx}}))
+  ];
+  if (!targets.length) return showToast('Choose an eligible Catalyst from the Deck or Void.');
+  openChoiceModal('Road To Greatness','Remove two counters to add an eligible Catalyst to your hand.',targets,index=>{
     closeChoiceModal();
-    const payload = { source: pick.source, idx: pick.idx };
-    const result = activateRoadToGreatnessSearch(GS, myPlayer, payload);
+    const payload = targets[index].payload;
+    const result = activateRoadToGreatnessSearch(GS,myPlayer,payload);
     if (!result.ok) return showToast(result.msg);
-    sendAction({ type: 'activateRoadToGreatness', player: myPlayer, payload });
+    sendAction({type:'activateRoadToGreatness',player:myPlayer,payload});
+    renderAll();
+  });
+}
+
+function startUseUltimatePrice() {
+  const zones = getAnmActionOptions(GS,myPlayer).ultimate;
+  if (!zones.length) return showToast('Ultimate Price needs 2500 Chi and a legal Special Spawn.');
+  openChoiceModal('Ultimate Price','Choose a face-up Ultimate Price to activate.',zones.map(zone=>({label:'Trick Zone T'+(zone+1)})),index=>{
+    closeChoiceModal();
+    const zone = zones[index];
+    const result = activateUltimatePrice(GS,myPlayer,zone);
+    if (!result.ok) return showToast(result.msg);
+    sendAction({type:'activateUltimatePrice',player:myPlayer,zone});
+    renderAll();
+  });
+}
+
+let lastAnmPrompt;
+function openAnmEffectChoice() {
+  const state = GS;
+  const seat = myPlayer;
+  const effect = getAnmChoice(state,seat);
+  if (!effect) return;
+  const instruction = state.pendingAnm[0];
+  openChoiceModal(effect.title,effect.prompt,effect.options.map(item=>({...item,sensitive:true,hiddenLabel:'Eligible card'})),index=>{
+    closeChoiceModal();
+    if (GS !== state || GS.pendingAnm?.[0] !== instruction) return renderAll();
+    const value = effect.options[index].value;
+    const result = resolveAnmChoice(state,seat,value);
+    if (!result.ok) return showToast(result.msg);
+    sendAction({type:'resolveAnmChoice',player:seat,value});
     renderAll();
   });
 }
@@ -1785,8 +1772,9 @@ function startUseAceCopy() {
   const targets = [];
   GS.players.forEach((pl, playerIdx) => {
     pl.catalysts.forEach((slot, zone) => {
-      if (!slot) return;
+      if (!slot || slot.faceDown) return;
       const card = getCard(slot.cardId);
+      if (playerIdx === myPlayer && card?.id === 'anm-000-acethegreat') return;
       targets.push({ playerIdx, zone, card });
     });
   });
@@ -2015,7 +2003,7 @@ function startLibraSummon() {
   const scales = getLibraScales(GS, myPlayer);
   if (!scales) return showToast('Place two Normal Catalysts in the Libra Zones first.');
   const me = GS.players[myPlayer];
-  const eligible = me.hand.map((id, idx) => ({ idx, card: getCard(id) })).filter(x => x.card && x.card.cardType === 'Catalyst' && (x.card.level||0) > scales.min && (x.card.level||0) < scales.max);
+  const eligible = getEligibleLibraHandIndices(GS, myPlayer).map(idx => ({idx, card:getCard(me.hand[idx])}));
   const emptyZones = me.catalysts.map((c, i) => c === null ? i : -1).filter(i => i >= 0);
   if (!eligible.length) return showToast('No hand Catalysts fit between your Libra Scales.');
   if (!emptyZones.length) return showToast('No empty Catalyst Zones are available.');
@@ -2052,69 +2040,63 @@ function startLibraSummon() {
 }
 
 function startFusionSummon() {
-  const me = GS.players[myPlayer];
-  const options = getAvailableFusionSummons(GS, myPlayer);
+  const options = getAvailableFusionSummons(GS, myPlayer, true);
   if (!options.length) return showToast('No legal Fusion Spawn is available right now.');
-  const emptyZones = me.catalysts.map((c, i) => c === null ? i : -1).filter(i => i >= 0);
-  if (!emptyZones.length) return showToast('No empty Catalyst Zones are available.');
-  const activeField = me.fieldTrick ? getCard(me.fieldTrick.cardId) : null;
-  const detailed = !!(me.fieldTrick && !me.fieldTrick.faceDown && activeField && /fusion zone/i.test(activeField.name || ''));
-  openChoiceModal('Choose Fusion Card', 'Choose a Fusion Catalyst to spawn.', options.map(o => ({ label: displayCardName(o.fusionCard), meta: `Materials: ${o.materials.join(' + ')}` })), (pickIdx) => {
-    const picked = options[pickIdx];
+  const duel = GS;
+  const player = myPlayer;
+  openChoiceModal('Choose a Fusion Spawn', 'Choose the Fusion and the materials you want to use.', options.map(plan => ({
+    label:displayCardName(plan.fusionCard),
+    meta:`${plan.usesFieldEnabler ? 'Fusion Zone' : 'Fusion Dance'} · ${plan.steps.map(step =>
+      step.src === 'field' ? `Field C${step.idx + 1}` : `Hand #${step.idx + 1}`).join(' + ')}`
+  })), pick => {
+    const plan = options[pick];
     closeChoiceModal();
-    openChoiceModal('Choose Fusion Zone', 'Pick an empty Catalyst Zone for the Fusion Spawn.', emptyZones.map(z => ({ label: `Catalyst Zone C${z + 1}` })), (zonePickIdx) => {
-      const zone = emptyZones[zonePickIdx];
-      closeChoiceModal();
-      if (!detailed) {
-        const result = fusionSummon(GS, myPlayer, picked.fusionDeckIdx, zone);
-        if (!result.ok) return showToast(result.msg);
-        sendAction({ type: 'fusionSummon', player: myPlayer, fusionDeckIdx: picked.fusionDeckIdx, zone });
-        return renderAll();
-      }
-      const chosenFieldIdxs = [];
-      const chosenHandIdxs = [];
-      const steps = Array.isArray(picked.steps) ? picked.steps.slice() : [];
-      function finish(manual) {
-        const result = fusionSummonDetailed(GS, myPlayer, picked.fusionDeckIdx, zone, chosenFieldIdxs, chosenHandIdxs, 'rfg', manual || null);
-        if (!result.ok) return showToast(result.msg);
-        sendAction({ type: 'fusionSummonDetailed', player: myPlayer, fusionDeckIdx: picked.fusionDeckIdx, zone, fieldIdxs: chosenFieldIdxs, handIdxs: chosenHandIdxs, removeMode: 'rfg', manual: manual || null });
-        renderAll();
-      }
-      function afterMaterials() {
-        const fusionName = String(picked.fusionCard?.name || '').toLowerCase();
-        if (fusionName.includes('destin')) {
-          const warriorOptions = me.hand.map((id, idx) => ({ idx, card: getCard(id) })).filter(x => x.card && x.card.cardType === 'Catalyst' && Number(x.card.pr || 0) <= 1000 && (x.card.kinds || []).some(k => /warrior/i.test(k)));
-          if (!warriorOptions.length) return finish(null);
-          openChoiceModal('Destin Follow-Up', 'Choose the Warrior in your hand that Destin will Special Spawn.', warriorOptions.map(x => ({ label: x.card.name, meta: `Hand #${x.idx + 1} · Pressure ${x.card.pr || 0}`, sensitive:true, hiddenLabel:'Warrior Hand Card', hiddenMeta:`Hand #${x.idx + 1}` })), (wpick) => {
-            closeChoiceModal();
-            finish({ destin: { handIdx: warriorOptions[wpick].idx } });
-          });
-        } else finish(null);
-      }
-      function chooseStep(pos) {
-        if (picked.freeFusion || pos >= steps.length) return afterMaterials();
-        const opt = steps[pos];
-        openChoiceModal('Fusion Material', `Confirm ${opt.label}.`, [{ label: `${displayCardName(opt.card)} (${opt.src})`, meta: opt.src === 'field' ? `Catalyst Zone C${opt.idx + 1}` : `Hand #${opt.idx + 1}`, sensitive: opt.src === 'hand', hiddenLabel:'Fusion Material (Hand)', hiddenMeta: opt.src === 'field' ? `Catalyst Zone C${opt.idx + 1}` : `Hand #${opt.idx + 1}` }], () => {
+    openChoiceModal('Choose a Catalyst Zone', 'You can use an open zone or the zone freed by a material.',
+      plan.zones.map(zone => ({label:`Catalyst Zone C${zone + 1}`})), pickZone => {
+        const zone = plan.zones[pickZone];
+        closeChoiceModal();
+        const finish = manual => {
+          if (GS !== duel || myPlayer !== player) return;
+          const result = fusionSummonDetailed(duel, player, plan.fusionDeckIdx, zone, plan.fieldIdxs, plan.handIdxs, plan.removeMode, manual);
+          if (!result.ok) return showToast(result.msg);
+          sendAction({type:'fusionSummonDetailed', player, fusionDeckIdx:plan.fusionDeckIdx, zone, fieldIdxs:plan.fieldIdxs, handIdxs:plan.handIdxs, removeMode:plan.removeMode, manual});
+          renderAll();
+        };
+        const me = duel.players[player];
+        const warriors = /destin/i.test(plan.fusionCard.name) && me.specialSummonCount + 1 < MAX_SPECIAL_SUMMONS
+          ? me.hand.flatMap((id,idx) => {
+            const card = getCard(id);
+            return !plan.handIdxs.includes(idx) && card?.cardType === 'Catalyst' &&
+              Number(card.pr || 0) <= 1000 && cardHasKind(card,'Warrior') ? [{idx,card}] : [];
+          }) : [];
+        if (!warriors.length) return finish({destin:{handIdx:-1}});
+        openChoiceModal('Destin’s optional Spawn', 'Choose a Warrior or continue without another Spawn.', [
+          {label:'Skip this Spawn'},
+          ...warriors.map(item => ({label:displayCardName(item.card),sensitive:true,hiddenLabel:'Warrior',hiddenMeta:`Hand #${item.idx + 1}`}))
+        ], index => {
           closeChoiceModal();
-          if (opt.src === 'field') chosenFieldIdxs.push(opt.idx); else chosenHandIdxs.push(opt.idx);
-          chooseStep(pos + 1);
+          finish({destin:{handIdx:index ? warriors[index - 1].idx : -1}});
         });
-      }
-      chooseStep(0);
-    });
+      });
   });
 }
-
 
 function doRespondFromZone(zoneIdx) {
   const slot = GS.players[myPlayer].tricks[zoneIdx];
   const card = slot ? getCard(slot.cardId) : null;
-  prepareConcealedResponse(card, zoneIdx, (manual) => {
+  const playResponse = manual => {
     const result = queueConcealedResponse(GS, myPlayer, zoneIdx, manual);
     if (!result.ok) return showToast(result.msg);
-    sendAction({ type: 'queueConcealedResponse', player: myPlayer, zone: zoneIdx, manual });
+    sendAction({ type:'queueConcealedResponse',player:myPlayer,zone:zoneIdx,manual });
     renderAll();
-  });
+  };
+  const choices = getChosenOneOptions(GS,myPlayer,zoneIdx);
+  if (choices?.length) return openChoiceModal("The Chosen One",'Choose the Catalyst to Special Spawn.',
+    choices.map(item=>({...item,sensitive:true,hiddenLabel:'Eligible Catalyst'})),index=>{
+      closeChoiceModal();
+      playResponse({choiceCardId:choices[index].value});
+    });
+  prepareConcealedResponse(card,zoneIdx,playResponse);
 }
 
 function doPassChain() {
@@ -2213,7 +2195,7 @@ function getLegalActionsList() {
   if (GS.phaseName === 'action') {
     if (!me.normalSummonUsed) items.push({ label: 'Normal Spawn', tone: '' });
     if (me.hand.some(id => ['Palm Trick','Concealed Trick','Counter Trick','Field Trick'].includes(getCard(id)?.cardType))) items.push({ label: 'Set / play Trick', tone: '' });
-    if (getLibraScales(GS, myPlayer)) items.push({ label: 'Libra Spawn', tone: '' });
+    if (getEligibleLibraHandIndices(GS, myPlayer).length) items.push({ label: 'Libra Spawn', tone: '' });
     if (getAvailableFusionSummons(GS, myPlayer).length) items.push({ label: 'Fusion Spawn', tone: '' });
     if (getCatalystPositionActions().length) items.push({ label: 'Flip or change position', tone: '' });
     if (!items.length) items.push({ label: 'Continue phase', tone: 'warn' });
@@ -2324,6 +2306,13 @@ function getHelperCopy() {
   return 'Use Continue to move through automatic phases. Watch the status banner and duel log for the next legal step.';
 }
 
+function doQuickPalmResponse(handIdx) {
+  const outcome = queueQuickPalmResponse(GS,myPlayer,handIdx);
+  if (!outcome.ok) return showToast(outcome.msg);
+  sendAction({type:'queueQuickPalmResponse',player:myPlayer,handIdx});
+  renderAll();
+}
+
 function getLocalChainResponses() {
   return isZeroDegreesLockActive(GS) ? [] : getRespondableTricks(GS, myPlayer);
 }
@@ -2348,6 +2337,8 @@ function getLocalEndPhaseChoices() {
 }
 
 function getLocalNextStep() {
+  const effect = getAnmChoice(GS,myPlayer);
+  if (effect) return {title:effect.title,copy:effect.prompt,actions:[{label:'Resolve Effect',run:openAnmEffectChoice,primary:true}]};
   const phase = GS.phaseName;
   const player = GS.players[myPlayer];
   const advance = label => ({label, run:doAdvance, primary:true});
@@ -2370,10 +2361,11 @@ function getLocalNextStep() {
       }
       break;
     case 'ignition':
-      if (player.toolboxActive) guide.actions.push({label:'Use Toolbox Effect', run:startToolboxIgnition});
+      if (getAnmActionOptions(GS,myPlayer).toolbox.length) guide.actions.push({label:'Use Toolbox Effect', run:startToolboxIgnition});
       guide.actions.push(advance('Continue to Action'));
       break;
     case 'action': {
+      if (getAnmActionOptions(GS,myPlayer).ultimate.length) guide.actions.push({label:'Use Ultimate Price',run:startUseUltimatePrice});
       const selected = getCard(player.hand[selectedHandIdx]);
       if (selected) {
         guide.copy = 'Use a highlighted zone for your selected card, or clear the selection.';
@@ -2394,6 +2386,9 @@ function getLocalNextStep() {
         }
         guide.actions.push({label:'Clear Selection', run:cancelSelection});
       }
+      if (getAvailableFusionSummons(GS,myPlayer).length) guide.actions.push({label:'Fusion Spawn',run:startFusionSummon});
+      if (getEligibleLibraHandIndices(GS,myPlayer).length) guide.actions.push({label:'Libra Spawn',run:startLibraSummon});
+      if (player.fieldTrick?.faceDown) guide.actions.push({label:'Activate Field Trick',run:flipMyFieldTrick});
       for (const zone of getSetPalmZones()) {
         const chosen = selectedFieldZone?.type === 'trick' && selectedFieldZone.zone === zone;
         guide.actions.push({label:`Flip Set Palm in T${zone + 1}`, run:() => startActivateSetPalm(zone), primary:chosen});
@@ -2474,13 +2469,16 @@ function renderLocalDuelWindows() {
       label:useZoneLabels ? `Respond from T${response.zone + 1}` : `Respond with ${displayCardName(response.card)}`,
       run:() => doRespondFromZone(response.zone)
     }));
-    actions.push({label:'Pass Chain', run:doPassChain, primary:!responses.length});
+    for (const index of getRespondableQuickPalms(GS,myPlayer)) {
+      actions.push({label:'Chain Quick Palm from Hand',run:()=>doQuickPalmResponse(index)});
+    }
+    actions.push({label:'Pass Chain', run:doPassChain, primary:!actions.length});
     windows.update('next', {show:false});
     windows.update('chain', {
       key:`${key}:${localChainWindowNumber}:${depth}:${GS.consecutivePasses}`,
       title:isHotSeatMode || isSandboxMode ? `Chain Response · P${myPlayer + 1}` : 'Chain Response',
-      copy:responses.length
-        ? `${source} is Link ${depth} and resolves first. Respond with a legal set Trick or pass.`
+      copy:actions.length > 1
+        ? `${source} is Link ${depth} and resolves first. Respond with an eligible Trick or pass.`
         : `${source} is Link ${depth}. No set Tricks can respond, so pass to continue.`,
       actions,
       show:true
@@ -2488,11 +2486,11 @@ function renderLocalDuelWindows() {
     return;
   }
   windows.update('chain', {show:false});
-  if (!canPlay || chainOpen || GS.activePlayer !== myPlayer) {
+  if (!canPlay || chainOpen || (GS.activePlayer !== myPlayer && getAnmChoiceSeat(GS) !== myPlayer)) {
     windows.update('next', {show:false});
     return;
   }
-  const step = GS.pendingDiscard ? 'discard'
+  const step = getAnmChoiceSeat(GS) !== null ? 'effect' : GS.pendingDiscard ? 'discard'
     : GS.phaseName === 'draw' && GS.players[myPlayer]._drawPhaseResolved ? 'drawn'
     : attackMode ? (attackerZone < 0 ? 'attacker' : 'target') : 'phase';
   windows.update('next', {...getLocalNextStep(), key:`${key}:${step}`, show:true});
@@ -2531,7 +2529,7 @@ function showFieldTip(event, playerIdx) {
 function renderAll() {
   if (!GS) return;
   const previousViewer = myPlayer;
-  if (isHotSeatMode || isSandboxMode) myPlayer = GS.waitingForResponse ? GS.currentResponder : GS.activePlayer;
+  if (isHotSeatMode || isSandboxMode) myPlayer = GS.waitingForResponse ? GS.currentResponder : (getAnmChoiceSeat(GS) ?? GS.activePlayer);
   // Patch v3.2: VS-AI mode locks myPlayer to seat 0 (human is always P1).
   if (isVsAIMode) myPlayer = 0;
   if (myPlayer !== previousViewer) closeCardText();
@@ -2556,6 +2554,8 @@ function renderAll() {
   }
   $('my-chi').textContent = me.chi.toLocaleString();
   $('opp-chi').textContent = opp.chi.toLocaleString();
+  $('my-special-spawns').textContent = `Special Spawns ${me.specialSummonCount ?? 0}/${MAX_SPECIAL_SUMMONS}`;
+  $('opp-special-spawns').textContent = `Special Spawns ${opp.specialSummonCount ?? 0}/${MAX_SPECIAL_SUMMONS}`;
   $('my-kills').textContent = me.kills;
   $('opp-kills').textContent = opp.kills;
   $('my-captures').textContent = me.captures;
@@ -2600,7 +2600,8 @@ function renderAll() {
   renderFieldSlot(1 - myPlayer, 'opp-field-slot', false);
   renderFieldSlot(myPlayer, 'my-field-slot', true);
 
-  const status = getStatusMessage();
+  const effectChoice = getAnmChoice(GS,myPlayer);
+  const status = effectChoice ? {main:effectChoice.title,sub:effectChoice.prompt,mode:'alert'} : getStatusMessage();
   $('status-main').textContent = status.main;
   $('status-sub').textContent = status.sub;
   $('status-banner').className = 'status-banner' + (status.mode ? ' ' + status.mode : '');
@@ -2628,6 +2629,10 @@ function renderAll() {
   // Actions
   renderActions(isMyTurn);
   renderLocalDuelWindows();
+  if (effectChoice && lastAnmPrompt !== GS.pendingAnm?.[0]) {
+    lastAnmPrompt = GS.pendingAnm[0];
+    openAnmEffectChoice();
+  }
 
   // Log
   renderLog();
@@ -2846,6 +2851,7 @@ function renderActions(isMyTurn) {
   if (GS.waitingForResponse) {
     if (GS.currentResponder === myPlayer) {
       const opts = getLocalChainResponses();
+      for (const index of getRespondableQuickPalms(GS,myPlayer)) html += `<button class="act-btn act-btn-blue" onclick="doQuickPalmResponse(${index})">Chain Quick Palm from Hand</button>`;
       html += `<div style="font-size:.65rem;color:var(--cream);margin-bottom:4px">Chain response window. Counter Tricks take priority if one is already on the stack.</div>`;
       if (opts.length) {
         opts.forEach(o => {
@@ -2860,6 +2866,12 @@ function renderActions(isMyTurn) {
       html += `<div style="color:var(--ash);font-size:.75rem">Waiting for P${GS.currentResponder + 1} to respond...</div>`;
     }
     panel.innerHTML = html;
+    return;
+  }
+  if (getAnmChoiceSeat(GS) !== null) {
+    panel.innerHTML = getAnmChoice(GS,myPlayer)
+      ? '<button class="act-btn act-btn-fire" onclick="openAnmEffectChoice()">Resolve Effect</button>'
+      : '<div class="helper-panel">Waiting for the other player’s effect choice.</div>';
     return;
   }
   if (!isMyTurn) { panel.innerHTML = html + '<div style="color:var(--ash);font-size:.75rem">Opponent\'s turn...</div>'; return; }
@@ -2890,7 +2902,7 @@ function renderActions(isMyTurn) {
   } else if (phase === 'ignition') {
     html += `<button class="act-btn act-btn-fire" onclick="doAdvance()">Continue →</button>`;
     const me = GS.players[myPlayer];
-    if (me.toolboxActive) html += `<button class="act-btn act-btn-blue" onclick="startToolboxIgnition()">Use Toolbox</button>`;
+    if (getAnmActionOptions(GS,myPlayer).toolbox.length) html += `<button class="act-btn act-btn-blue" onclick="startToolboxIgnition()">Use Toolbox</button>`;
   } else if (phase === 'action') {
     html += `<div style="font-size:.65rem;color:var(--cream);margin-bottom:4px">Normal Spawn, activate Palm Tricks, set Tricks face-down, place Libra Scales, flip a set Field Trick, or Fusion Spawn.</div>`;
     const selected = selectedHandIdx >= 0 ? getCard(GS.players[myPlayer].hand[selectedHandIdx]) : null;
@@ -2910,7 +2922,8 @@ function renderActions(isMyTurn) {
       }
     }
     if (activeField && !GS.players[myPlayer].fieldTrick.faceDown && /road to greatness/i.test(activeField.name || '') && Number(GS.players[myPlayer].fieldTrick.counters || 0) >= 2) html += `<button class="act-btn act-btn-blue" onclick="startRoadToGreatnessSearch()">Road To Greatness Search</button>`;
-    const aceOnField = GS.players[myPlayer].catalysts.some(slot => slot && /ace the great/i.test(getCard(slot.cardId)?.name || ''));
+    if (getAnmActionOptions(GS,myPlayer).ultimate.length) html += '<button class="act-btn act-btn-blue" onclick="startUseUltimatePrice()">Use Ultimate Price</button>';
+    const aceOnField = getAnmActionOptions(GS,myPlayer).ace;
     if (aceOnField) html += `<button class="act-btn act-btn-purple" onclick="startUseAceCopy()">Use Ace The Great</button>`;
     if ((getActivatableCatalystAbilities(GS, myPlayer) || []).length) html += `<button class="act-btn act-btn-purple" onclick="startUseCatalystAbility()">Use Catalyst Ability</button>`;
     const currentEffectCard = getCurrentEffectInfoCard();
@@ -2919,7 +2932,7 @@ function renderActions(isMyTurn) {
       const manualLabel = cardNeedsManualEffectAssist(currentEffectCard.card) ? 'Manual Effect / Printed Text' : 'Printed Effect';
       html += `<button class="act-btn ${manualTone}" onclick="showCurrentCardEffectInfo()">${manualLabel}</button>`;
     }
-    if (getLibraScales(GS, myPlayer)) html += `<button class="act-btn act-btn-fire" onclick="startLibraSummon()">Libra Spawn</button>`;
+    if (getEligibleLibraHandIndices(GS, myPlayer).length) html += `<button class="act-btn act-btn-fire" onclick="startLibraSummon()">Libra Spawn</button>`;
     if (getAvailableFusionSummons(GS, myPlayer).length) html += `<button class="act-btn act-btn-fire" onclick="startFusionSummon()">Fusion Spawn</button>`;
     html += `<button class="act-btn act-btn-ghost" onclick="doAdvance()">→ To Battle Phase</button>`;
     if (selectedHandIdx >= 0) {
@@ -3113,13 +3126,14 @@ async function zoneClick(player, type, zone) {
   }
 
   // Normal Spawn — place from hand
+  if (selectedHandIdx >= 0 && type === 'cat') {
+    const card = getCard(GS.players[myPlayer].hand[selectedHandIdx]);
+    if (getEquipPalmSpec(card) && (player === 'me' ? myPlayer : 1-myPlayer) === getEquipTargetSeat(myPlayer,card) &&
+        getEquipPalmTargets(GS,myPlayer,card).includes(zone)) return playPalmFromHand(selectedHandIdx,{targetZone:zone});
+  }
   if (selectedHandIdx >= 0 && player === 'me') {
     const cardId = GS.players[myPlayer].hand[selectedHandIdx];
     const card = getCard(cardId);
-
-    if (type === 'cat' && getEquipPalmSpec(card) && GS.players[myPlayer].catalysts[zone]) {
-      return playPalmFromHand(selectedHandIdx, {targetZone:zone});
-    }
 
     if (type === 'cat' && card && card.cardType === 'Catalyst') {
       const handIdx = selectedHandIdx;

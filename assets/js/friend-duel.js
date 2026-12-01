@@ -42,6 +42,7 @@
     const panel = byId(own ? 'friend-duel-board' : 'friend-duel-opponent');
     const score = panel.querySelector('.playmat-score');
     if (cue.type === 'turn') return [panel.querySelector('h2')];
+    if (cue.type === 'specialSpawn') return [panel.querySelector('.playmat-special-count')];
     if (cue.type === 'rescue') {
       const other = byId(own ? 'friend-duel-opponent' : 'friend-duel-board');
       return [panel.querySelector('.playmat-deck'), other.querySelector('.playmat-box')];
@@ -298,7 +299,8 @@
     const header = element('header', undefined, 'playmat-seat');
     const score = element('p', undefined, 'playmat-score');
     const counts = element('p', undefined, 'playmat-hand-count');
-    header.append(element('h2', title), score, counts);
+    const spawns = element('p', undefined, 'playmat-special-count playmat-hand-count');
+    header.append(element('h2', title), score, counts, spawns);
     const deck = countTile('deck', 'Main Deck', 'Deck');
     const fusion = countTile('fusion', 'Fusion Deck', 'Fusion');
     const voidPile = pileTile('void', 'The Void', 'Void');
@@ -322,6 +324,7 @@
     return player => {
       score.textContent = `Chi ${player.chi.toLocaleString()} · Kills ${player.kills} · Extractions ${player.extractions} · Captures ${player.captures}`;
       counts.textContent = `Hand ${player.handCount} · Main Deck ${player.deckCount} · Fusion ${player.fusionCount}`;
+      spawns.textContent = `Special Spawns ${player.specialSummonCount ?? 0}/${window.CTF_CONFIG?.game?.shotgun?.maxSpecialSummonsPerTurn ?? 5}`;
       deck.update(player.deckCount);
       fusion.update(player.fusionCount);
       voidPile.update(player.void);
@@ -393,7 +396,8 @@
     normalSummon:'Normal Spawned', setCatalyst:'Set a Catalyst', setTrick:'Set a Trick',
     activatePalmTrick:'Played a Trick', activateSetPalmTrick:'Activated a Set Trick',
     activateSetFieldTrick:'Activated a Field Trick', placeLibraScale:'Placed a Libra Scale',
-    libraSummon:'Libra Spawned', fusionSummon:'Fusion Spawned', attack:'Declared an attack',
+    libraSummon:'Libra Spawned', fusionSummon:'Fusion Spawned', fusionSummonDetailed:'Fusion Spawned',
+    specialSummonSerpent:'Special Spawned Serpent', resolveAnmChoice:'Resolved a card effect', attack:'Declared an attack',
     passChain:'Passed response', queueConcealedResponse:'Responded in the Chain',
     resolutionFlipPosition:'Changed a Catalyst’s position', endPhaseAction:'Resolved an End Phase action',
     discardForHandLimit:'Discarded for the hand limit', concede:'Conceded'
@@ -428,7 +432,7 @@
     });
     function currentValues() {
       return Object.fromEntries(inputs.map(({field, select}) => {
-        const value = opt => field.options.find(item => String(item.value) === opt.value)?.value;
+        const value = opt => opt ? field.options.find(item => String(item.value) === opt.value)?.value : undefined;
         return [field.name, field.multiple ? Array.from(select.selectedOptions,value) : value(select.selectedOptions[0])];
       }));
     }
@@ -460,6 +464,10 @@
     const inChain = canAct && view.waitingForResponse;
     if (!inChain) windows.update('chain',{show:false});
     if (!canAct || inChain) windows.update('next',{show:false});
+    if (canAct && view.effectChoice) {
+      windows.update('next',{key:'effect:'+view.revision,title:view.effectChoice.title,copy:view.effectChoice.prompt,actions,show:true});
+      return;
+    }
     if (!canAct) return;
 
     const phase = phases.find(([key])=>key === view.phase);
@@ -515,6 +523,12 @@
     if (!connected) return;
     controlPanel.append(button('Concede Duel',() => choose('Concede this duel?',[],()=>act({type:'concede'}))));
     if (prioritySeat !== seat) return;
+    if (view.effectChoice) {
+      const effect = view.effectChoice;
+      addAction('Resolve Effect',()=>choose(effect.title,[selector('value',effect.prompt,effect.options)],
+        ({value})=>act({type:'resolveAnmChoice',value})),true);
+      return;
+    }
     const occupied = indexes(me.catalysts,Boolean,'C');
     const empty = indexes(me.catalysts,slot=>!slot,'C');
     const hand = predicate => me.hand.flatMap((id,i)=>predicate(getCard(id)) ? [option(i,cardName(id))] : []);
@@ -523,9 +537,17 @@
     const setHand = predicate => selector('handIdx','Hand card',hand(predicate));
     if (waitingForResponse) {
       simple('Pass Response',{type:'passChain'},true);
-      prompt('Respond with a Trick','queueConcealedResponse',[
-        selector('zone','Set Trick',choices.counters.map(i=>option(i,'T' + (i+1) + ' · ' + cardName(me.tricks[i]?.cardId))))
+      prompt('Chain a Quick Palm','queueQuickPalmResponse',[
+        selector('handIdx','Quick Palm in hand',(choices.quickPalms ?? []).map(i=>option(i,cardName(me.hand[i]))))
       ]);
+      const responses = choices.counters.map(i=>option(i,'T' + (i+1) + ' · ' + cardName(me.tricks[i]?.cardId)));
+      if (responses.length) addAction('Respond with a Trick',()=>choose('Respond with a Trick',
+        [selector('zone','Set Trick',responses)],({zone})=>{
+          const cards = choices.chosenOne?.[zone];
+          if (!cards?.length) return act({type:'queueConcealedResponse',zone});
+          choose('The Chosen One',[selector('choiceCardId','Catalyst from your Main Deck',cards)],
+            manual=>act({type:'queueConcealedResponse',zone,manual}));
+        }));
       return;
     }
     if (pendingDiscard) {
@@ -541,10 +563,15 @@
       const next = phases[phases.findIndex(([key])=>key === phase) + 1]?.[1];
       simple('Continue',{type:'advancePhase'},true,next ? `Go to ${next}` : 'Continue');
     }
+    const anm = choices.anm;
+    if (phase === 'ignition' && anm?.toolbox.length) {
+      prompt('Use Toolbox','toolboxIgnition',[selector('handIdx','Equip Palm Trick',
+        anm.toolbox.map(i=>option(i,cardName(me.hand[i]))))]);
+    }
     if (phase === 'action') {
       if (choices.normalSpawn) {
         prompt('Normal Spawn','normalSummon',[
-          selector('handIdx','Catalyst',catalysts),selector('zone','Open Catalyst Zone',empty),
+          selector('handIdx','Catalyst',catalysts.filter(item=>item.value!==anm?.serpent)),selector('zone','Open Catalyst Zone',empty),
           selector('position','Position',[option('atk','Pressure'),option('def','Counter Pressure')]),
           selector('tributeZones','Tributes when required',occupied,true)
         ]);
@@ -554,38 +581,121 @@
         ]);
       }
       prompt('Set Trick','setTrick',[
-        selector('handIdx','Trick',tricks),selector('zone','Trick Zone',indexes(me.tricks,slot=>!slot,'T').filter(item=>item.value>0&&item.value<4))
+        selector('handIdx','Palm or Concealed Trick',tricks.filter(item=>getCard(me.hand[item.value])?.cardType!=='Field Trick')),
+        selector('zone','Trick Zone',indexes(me.tricks,slot=>!slot,'T').filter(item=>item.value>0&&item.value<4))
       ]);
-      prompt('Play Trick','activatePalmTrick',[setHand(card=>['Palm Trick','Field Trick'].includes(card?.cardType))]);
-      prompt('Activate Set Palm Trick','activateSetPalmTrick',[
-        selector('zone','Set Palm Trick',indexes(me.tricks,slot=>slot?.faceDown && getCard(slot.cardId)?.cardType==='Palm Trick','T'))
-      ]);
+      prompt('Set Field Trick','setTrick',[setHand(card=>card?.cardType==='Field Trick')],{params:{zone:-1}});
+      const canChoosePalm = data => !data || (data.kind === 'equip' ? data.zones.length : data.double || data.revive.length);
+      const activatePalmFrom = (label, field, options, details, type) => {
+        const valid = options.filter(item=>canChoosePalm(details?.[item.value]));
+        if (!valid.length) return;
+        addAction(label,()=>choose(label,[selector(field,'Palm Trick',valid)],selected=>{
+          const command = {type,...selected};
+          const data = details?.[selected[field]];
+          if (!data) return act(command);
+          if (data.kind === 'equip') {
+            const targets = indexes(players[data.seat].catalysts,Boolean,'C').filter(item=>data.zones.includes(item.value));
+            return choose('Choose Equip Catalyst',[selector('targetZone','Face-up Catalyst',targets)],
+              manual=>act({...command,manual}));
+          }
+          const modes = [
+            ...(data.double ? [option('double','Double your FIRE Catalysts’ Pressure · 2,000 Chi')] : []),
+            ...(data.revive.length ? [option('revive','Revive one FIRE Catalyst · 1,000 Chi')] : [])
+          ];
+          choose('Phoenix Soul',[selector('mode','Choose one effect',modes)],({mode})=>{
+            if (mode === 'double') return act({...command,manual:{mode}});
+            choose('Phoenix Soul',[selector('voidIdx','FIRE Catalyst in your Void',data.revive.map(i=>option(i,cardName(me.void[i]))))],
+              ({voidIdx})=>act({...command,manual:{mode,voidIdx}}));
+          });
+        }));
+      };
+      activatePalmFrom('Play Palm Trick','handIdx',hand(card=>card?.cardType==='Palm Trick'),choices.palmHand,'activatePalmTrick');
+      activatePalmFrom('Activate Set Palm Trick','zone',indexes(me.tricks,slot=>slot?.faceDown && getCard(slot.cardId)?.cardType==='Palm Trick','T'),
+        choices.palmSet,'activateSetPalmTrick');
       if (me.fieldTrick?.faceDown) simple('Activate Field Trick',{type:'activateSetFieldTrick'});
       prompt('Place Libra Scale','placeLibraScale',[
-        selector('handIdx','Catalyst',catalysts),selector('zone','Open Libra Zone',indexes(me.tricks,slot=>!slot,'T').filter(item=>item.value===0||item.value===4))
+        selector('handIdx','Normal Catalyst',catalysts.filter(item=>CTFDeckUtils.isNormalCatalystCard?.(getCard(me.hand[item.value])) ??
+          !/effect|token/i.test(getCard(me.hand[item.value])?.sub || ''))),
+        selector('zone','Open Libra Zone',indexes(me.tricks,slot=>!slot,'T').filter(item=>item.value===0||item.value===4))
       ]);
-      if (me.tricks[0]?.cardId && me.tricks[4]?.cardId && empty.length && catalysts.length) {
+      if (anm?.road) {
+        const targets = [...(anm.road.deck ? [option(-1,'Search Main Deck')] : []),
+          ...anm.road.void.map(i=>option(i,cardName(me.void[i])+' · Void'))];
+        if (targets.length) addAction('Use Road To Greatness',()=>choose('Road To Greatness',[selector('index','Remove two counters',targets)],
+          ({index})=>act({type:'activateRoadToGreatness',source:index<0?'deck':'void',index})));
+      }
+      if (anm?.ultimate.length) {
+        prompt('Use Ultimate Price','activateUltimatePrice',[selector('zone','Active Ultimate Price',
+          indexes(me.tricks,Boolean,'T').filter(item=>anm.ultimate.includes(item.value)))]);
+      }
+      if (anm?.ace) {
+        const targets = players.flatMap((player,targetSeat)=>indexes(player.catalysts,slot=>slot && !slot.faceDown &&
+          !(targetSeat===seat && slot.cardId==='anm-000-acethegreat'),'C').map(item=>
+          option(targetSeat+':'+item.value,'Player '+(targetSeat+1)+' · '+item.label)));
+        if (targets.length) addAction('Use Ace The Great',()=>choose('Ace The Great',[selector('target','Effect to copy · 1,500 Chi',targets)],({target})=>{
+          const [targetSeat,targetZone] = target.split(':').map(Number);
+          act({type:'activateAceCopy',targetSeat,targetZone});
+        }));
+      }
+      if (anm?.serpent >= 0 && empty.length) {
+        const materials = alignment => me.void.flatMap((id,i)=>getCard(id)?.cardType==='Catalyst' &&
+          getCard(id)?.alignment?.toLowerCase()===alignment ? [option(i,cardName(id))] : []);
+        const earth = materials('earth'), wind = materials('wind');
+        if (earth.length >= 2 && wind.length >= 2) {
+          addAction('Special Spawn Serpent',()=>choose('Serpent',[
+            selector('zone','Open Catalyst Zone',empty),selector('earth','Choose two EARTH Catalysts',earth,true),
+            selector('wind','Choose two WIND Catalysts',wind,true)
+          ],({zone,earth,wind})=>{
+            if (earth.length !== 2 || wind.length !== 2) return void (byId('friend-duel-status').textContent = 'Choose exactly two EARTH and two WIND Catalysts.');
+            act({type:'specialSummonSerpent',handIdx:anm.serpent,zone,voidIdxs:[...earth,...wind]});
+          }));
+        }
+      }
+      const libra = catalysts.filter(item => choices.libraHand?.includes(item.value));
+      if (libra.length && empty.length) {
         prompt('Libra Spawn','libraSummon',[
-          selector('handIdxs','Catalysts in order',catalysts,true),
+          selector('handIdxs','Catalysts between the Scales',libra,true),
           selector('zoneIdxs','Open zones in order',empty,true)
         ]);
       }
-      prompt('Fusion Spawn','fusionSummon',[
-        selector('fusionDeckIdx','Fusion Catalyst',me.fusionDeck.map((id,i)=>option(i,cardName(id)))),
-        selector('zone','Catalyst Zone',indexes(me.catalysts,()=>true,'C'))
-      ]);
+      const fusions = choices.fusions ?? [];
+      if (fusions.length) addAction('Fusion Spawn',()=>choose('Choose a Fusion Spawn',[
+        selector('plan','Fusion and materials',fusions.map((plan,index) => option(index,
+          `${cardName(me.fusionDeck[plan.fusionDeckIdx])} · ${plan.removeMode === 'rfg' ? 'Fusion Zone' : 'Fusion Dance'} · ${[
+            ...plan.fieldIdxs.map(i => 'C' + (i+1)),
+            ...plan.handIdxs.map(i => 'Hand ' + (i+1))
+          ].join(' + ')}`)))
+      ], ({plan:index})=>{
+        const plan = fusions[index];
+        const fusion = getCard(me.fusionDeck[plan.fusionDeckIdx]);
+        const fields = [selector('zone','Catalyst Zone',plan.zones.map(i=>option(i,'C'+(i+1))))];
+        if (/destin/i.test(fusion?.name || '')) {
+          const candidates = hand(card => card?.cardType==='Catalyst' && card.pr<=1000 &&
+            card.kinds?.some(kind=>kind.toLowerCase()==='warrior')).filter(item => !plan.handIdxs.includes(item.value));
+          fields.push(selector('destinHandIdx','Optional Warrior Spawn',[option(-1,'Skip'),...candidates]));
+        }
+        choose('Resolve the Fusion Spawn',fields,({zone,destinHandIdx=-1})=>
+          act({type:'fusionSummonDetailed',fusionDeckIdx:plan.fusionDeckIdx,zone,fieldIdxs:plan.fieldIdxs,
+            handIdxs:plan.handIdxs,removeMode:plan.removeMode,destinHandIdx})
+        );
+      }));
     }
     if (phase === 'battle' && !view.skippedBattle) {
-      const defenders = indexes(other.catalysts, Boolean,'C');
-      prompt('Declare Attack','attack',[
-        selector('attackerZone','Your attacker',indexes(me.catalysts,slot=>slot?.position==='atk' && !slot.faceDown,'C')),
-        selector('defenderZone','Attack target',defenders.length ? defenders : [option(-1,'Opposing Chi')])
-      ],{onChange:({attackerZone, defenderZone})=>{
-        const attacker = me.catalysts[attackerZone], target = other.catalysts[defenderZone];
-        if (target?.faceDown) return 'The defender’s value will be known when it is revealed.';
-        const recoil = target?.position === 'def' ? target.counterPressure - attacker?.pressure : 0;
-        return recoil > 0 ? `At current values, this attack risks ${recoil} Chi before responses or effects.` : '';
-      }});
+      const legal = choices.attacks ?? [];
+      const candidates = indexes(me.catalysts,slot=>slot?.position==='atk' && !slot.faceDown,'C')
+        .filter(item=>legal[item.value]?.length);
+      if (candidates.length) addAction('Declare Attack',()=>choose('Declare Attack',
+        [selector('attackerZone','Your attacker',candidates)],({attackerZone})=>{
+          const targets = legal[attackerZone].map(zone=>zone===-1 ? option(-1,'Opposing Chi') :
+            option(zone,`C${zone+1} · ${other.catalysts[zone]?.cardId ? cardName(other.catalysts[zone].cardId) : 'Face down'}`));
+          choose('Declare Attack',[selector('defenderZone','Attack target',targets)],
+            ({defenderZone})=>act({type:'attack',attackerZone,defenderZone}),({defenderZone})=>{
+              const attacker = me.catalysts[attackerZone], target = other.catalysts[defenderZone];
+              if (target?.faceDown) return 'The defender’s value will be known when it is revealed.';
+              const recoil = target?.position === 'def' ? target.counterPressure - attacker?.pressure : 0;
+              return recoil > 0 ? `At current values, this attack risks ${recoil} Chi before responses or effects.` : '';
+            });
+        }));
     }
     if (phase === 'resolution') {
       const available = occupied.filter(item => !choices.positionChanges || choices.positionChanges.includes(item.value));

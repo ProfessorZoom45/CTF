@@ -44,7 +44,8 @@ test('duel cues record resolved Normal and Special Spawns',`
  assert(specialSummonToZone(s,0,'qa-low',3,'QA').ok);
  assert.equal(JSON.stringify(s.duelCues),JSON.stringify([
   {sequence:1,type:'spawn',seat:0,zone:1},
-  {sequence:2,type:'spawn',seat:0,zone:3}
+  {sequence:2,type:'specialSpawn',seat:0,amount:1},
+  {sequence:3,type:'spawn',seat:0,zone:3}
  ]));
 `);
 test('duel cues wait for the Chain and show actual Chi loss and the destroyed zone',`
@@ -179,10 +180,321 @@ test('manual Action and Resolution reveals give an eligible printed Flip effect 
 test('high-Rank Catalyst cannot use the no-Tribute Set procedure',`const s=phase(fresh(),'action');s.players[0].hand=['qa-high'];assert.equal(setCatalyst(s,0,0,0).ok,false);assert.equal(s.players[0].hand.length,1);`);
 test('Libra scales require outer Normal Catalysts',`const s=phase(fresh(),'action');s.players[0].hand=['qa-low','qa-high'];assert.equal(placeLibraScale(s,0,0,1).ok,false);assert.equal(placeLibraScale(s,0,0,0).ok,true);assert.equal(placeLibraScale(s,0,0,4).ok,true);`);
 test('Libra group costs one spawn and one Shotgun draw',`const s=phase(fresh(),'action');s.players[0].tricks[0]={cardId:'qa-low',isLibra:true};s.players[0].tricks[4]={cardId:'qa-high',isLibra:true};s.players[0].hand=['qa-mid','qa-mid'];const n=s.players[1].hand.length;assert.equal(libraSummon(s,0,[0,1],[0,1]).ok,true);assert.equal(s.players[0].specialSummonCount,1);assert.equal(s.players[1].hand.length,n+1);`);
-test('Shotgun waits for the whole Libra group to resolve',`const s=phase(fresh(),'action');s.players[0].tricks[0]={cardId:'qa-low',isLibra:true};s.players[0].tricks[4]={cardId:'qa-high',isLibra:true};s.players[0].hand=['qa-mid','qa-mid'];const original=drawCard;let calls=0;drawCard=(state,player)=>{calls++;assert.equal(state.players[0].hand.length,0);assert(state.players[0].catalysts[0]);assert(state.players[0].catalysts[1]);return original(state,player);};try{assert(libraSummon(s,0,[0,1],[0,1]).ok);assert.equal(calls,1);const messages=s.log.map(x=>x.msg);assert(messages.findIndex(m=>m.includes('entered C2'))<messages.findIndex(m=>m.includes('Shotgun Rule')));}finally{drawCard=original;}`);
+test('Shotgun waits for the whole Libra group to resolve',`const s=phase(fresh(),'action');s.players[0].tricks[0]={cardId:'qa-low',isLibra:true};s.players[0].tricks[4]={cardId:'qa-high',isLibra:true};s.players[0].hand=['qa-mid','qa-mid'];const original=drawCard;let calls=0;drawCard=(state,player)=>{calls++;assert.equal(state.players[0].hand.length,0);assert(state.players[0].catalysts[0]);assert(state.players[0].catalysts[1]);return original(state,player);};try{assert(libraSummon(s,0,[0,1],[0,1]).ok);assert.equal(calls,1);const messages=s.log.map(x=>x.msg);assert(messages.findIndex(m=>m.includes('to C2'))<messages.findIndex(m=>m.includes('Shotgun Rule')));}finally{drawCard=original;}`);
 test('Shotgun resolves after placement and before on-Spawn effects',`const s=phase(fresh(),'action'),n=s.players[1].hand.length,original=runOnSummonScripts;let ran=false;runOnSummonScripts=(state,player,zone)=>{ran=true;assert.equal(state.players[player].catalysts[zone].cardId,'qa-mid');assert.equal(state.players[1].hand.length,n+1);};try{assert(specialSummonToZone(s,0,'qa-mid',0,'QA').ok);assert(ran);const messages=s.log.map(x=>x.msg);assert(messages.findIndex(m=>m.includes('Special Spawn resolved:'))<messages.findIndex(m=>m.includes('Shotgun Rule')));}finally{runOnSummonScripts=original;}`);
 test('strict Libra bounds and duplicate selections',`const s=phase(fresh(),'action');s.players[0].tricks[0]={cardId:'qa-low',isLibra:true};s.players[0].tricks[4]={cardId:'qa-high',isLibra:true};s.players[0].hand=['qa-low','qa-mid'];assert.equal(libraSummon(s,0,[0],[0]).ok,false);assert.equal(libraSummon(s,0,[1,1],[0,1]).ok,false);`);
 test('five Special Spawns cap; failed spawn draws nothing',`const s=phase(fresh(),'action');for(let i=0;i<5;i++)assert.equal(specialSummonToZone(s,0,'qa-mid',i,'test').ok,true);s.players[0].catalysts[0]=null;const n=s.players[1].hand.length;assert.equal(specialSummonToZone(s,0,'qa-mid',0,'test').ok,false);assert.equal(s.players[1].hand.length,n);`);
+test('Fusion Zone works from either seat, pays exact materials, and is limited to once per turn',`
+ const s=phase(fresh(),'action'), p=s.players[0], opponent=s.players[1];
+ const himura=CTF_CARDS.find(c=>c.name==='Himura Kenshin').id;
+ const sano=CTF_CARDS.find(c=>c.name==='Sanosuke').id;
+ const fusion='anm-001-kenosuke';
+ p.fusionDeck=[fusion,fusion];p.hand=[sano,sano];p.catalysts[2]={...slot(himura),owner:1};p.catalysts[3]=slot(himura);
+ opponent.fieldTrick={cardId:'anm-037-fusionzone',faceDown:true};
+ assert.equal(getAvailableFusionSummons(s,0).length,0);
+ opponent.fieldTrick.faceDown=false;
+ assert(getAvailableFusionSummons(s,0,true).some(plan=>plan.fieldIdxs[0]===2&&plan.zones.includes(2)));
+ const hand=opponent.hand.length;
+ assert(fusionSummonDetailed(s,0,0,2,[2],[0],'rfg').ok);
+ assert.equal(p.catalysts[2].cardId,fusion);
+ assert(p.rfg.includes(sano));assert(opponent.rfg.includes(himura));
+ assert.equal(p.specialSummonCount,1);assert.equal(opponent.hand.length,hand+1);
+ assert(!fusionSummonDetailed(s,0,0,3,[3],[0],'rfg').ok);
+ assert.deepEqual(Array.from(p.hand),[sano]);assert.equal(p.catalysts[3].cardId,himura);
+`);
+test('Fusion and both Libra members respect the cap without consuming materials',`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ const himura=CTF_CARDS.find(c=>c.name==='Himura Kenshin').id;
+ const sano=CTF_CARDS.find(c=>c.name==='Sanosuke').id;
+ p.fusionEnabled=true;p.fusionDeck=['anm-001-kenosuke'];p.hand=[sano,'qa-mid','qa-mid'];
+ p.catalysts[0]=slot(himura);p.specialSummonCount=5;
+ p.tricks[0]={cardId:'qa-low',isLibra:true};p.tricks[4]={cardId:'qa-high',isLibra:true};
+ assert(!fusionSummonDetailed(s,0,0,0,[0],[0],'void').ok);
+ assert(!libraSummon(s,0,[1,2],[1,2]).ok);
+ assert.equal(p.hand.length,3);assert.equal(p.catalysts[0].cardId,himura);
+ assert.equal(p.fusionDeck.length,1);assert(p.fusionEnabled);
+`);
+test('ANM Spawn Tricks preserve cards and Chi when the Spawn cannot occur',`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ p.hand=['anm-002-ultimateprice','anm-003-phoenixsoul','anm-003-keepitmoving'];
+ p.deck=['qa-mid'];p.void=['anm-025-infernodragon'];p.specialSummonCount=5;
+ assert(!activatePalmTrick(s,0,0,{deckIdx:0}).ok);
+ assert(!activatePalmTrick(s,0,1,{mode:'revive',voidIdx:0}).ok);
+ assert(!activatePalmTrick(s,0,2).ok);
+ assert.equal(p.chi,10000);assert.equal(p.deck.length,1);
+ assert.equal(p.void.length,1);assert.equal(p.hand.length,3);
+ p.specialSummonCount=4;
+ const before=s.players[1].hand.length;
+ assert(activatePalmTrick(s,0,2).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(p.specialSummonCount,5);assert.equal(s.players[1].hand.length,before+1);
+ assert.equal(p.catalysts.filter(slot=>slot?.cardId==='__buck_token_1000__'&&slot._cannotBeTributed).length,3);
+ assert.equal(p.hand.length,2);
+`);
+test('Every Libra member gets its on-Spawn hook after one Shotgun draw',`
+ const s=phase(fresh(),'action'), p=s.players[0], opponent=s.players[1];
+ p.tricks[0]={cardId:'qa-low',isLibra:true};p.tricks[4]={cardId:'qa-high',isLibra:true};
+ p.hand=['qa-mid','qa-mid'];const before=opponent.hand.length, original=runOnSummonScripts, hooks=[];
+ runOnSummonScripts=(state,player,zone)=>{ assert.equal(opponent.hand.length,before+1);hooks.push(zone); };
+ try{assert(libraSummon(s,0,[0,1],[0,1]).ok);assert.deepEqual(hooks.sort(),[0,1]);}
+ finally{runOnSummonScripts=original;}
+`);
+test('a turn switch clears both players’ Special Spawn counts',`
+ const s=phase(fresh(),'end');
+ s.players[0].specialSummonCount=2;s.players[1].specialSummonCount=1;
+ s.players[0]._fusionZoneUsed=true;s.players[1]._fusionZoneUsed=true;
+ finalizeTurnSwitch(s);
+ assert.equal(s.activePlayer,1);
+ assert(s.players.every(p=>p.specialSummonCount===0&&!p._fusionZoneUsed));
+`);
+test('Blazing Inferno stays face-up, buffs both seats and is destroyed with Volcano',`
+ const s=phase(fresh(),'action'), p=s.players[0], opponent=s.players[1];
+ p.hand=['anm-024-blazeinginferno'];
+ assert(!activatePalmTrick(s,0,0).ok);
+ opponent.fieldTrick={cardId:'tt1-016-volcano',faceDown:false};
+ p.catalysts[0]=slot('anm-025-infernodragon');opponent.catalysts[0]=slot('anm-025-infernodragon');
+ const before=[getEffectivePressure(s,0,0),getEffectivePressure(s,1,0)];
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(p.tricks[1].cardId,'anm-024-blazeinginferno');
+ assert.equal(getEffectivePressure(s,0,0),before[0]+1300);
+ assert.equal(getEffectivePressure(s,1,0),before[1]+1300);
+ destroyTrickTarget(s,{kind:'field',player:1});reconcileAttachedPalmTricks(s);
+ assert.equal(p.tricks[1],null);assert(p.void.includes('anm-024-blazeinginferno'));
+`);
+test("Lightning Strike responds from hand and resolves one group before the attack",`
+ const s=phase(fresh(),'battle'), attacker=s.players[0], responder=s.players[1];
+ attacker.catalysts[0]=slot('qa-mid');attacker.hand=[];
+ responder.hand=['anm-005-lightningstrike'];
+ assert(declareAttack(s,0,0,1,-1).ok);
+ assert.deepEqual(getRespondableQuickPalms(s,1),[0]);assert(queueQuickPalmResponse(s,1,0).ok);
+ assert(passChain(s,0).ok);assert(passChain(s,1).ok);
+ assert.equal(responder.specialSummonCount,1);assert.equal(attacker.hand.length,1);
+ assert.equal(responder.catalysts.filter(item=>item?.cardId==='__buck_token_1500__').length,3);
+ assert.equal(responder.chi,10000);
+`);
+test("A Counter stops a Lightning Strike group without Shotgun or consumed Spawn allowance",`
+ const s=phase(fresh(),'battle'), p=s.players[0], q=s.players[1];
+ p.catalysts[0]=slot('qa-mid');p.tricks[1]={cardId:'qa-flip-counter',faceDown:true};
+ q.hand=['anm-005-lightningstrike'];const hand=p.hand.length;
+ assert(declareAttack(s,0,0,1,-1).ok);assert(queueQuickPalmResponse(s,1,0).ok);
+ assert(queueConcealedResponse(s,0,1).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(q.specialSummonCount,0);assert.equal(p.hand.length,hand);assert(q.void.includes('anm-005-lightningstrike'));
+`);
+test("Three-Token effects require three open zones and preserve the hand card when blocked",`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ p.hand=['anm-003-keepitmoving'];for(let i=0;i<3;i++)p.catalysts[i]=slot('qa-mid');
+ assert(!activatePalmTrick(s,0,0).ok);assert.equal(p.specialSummonCount,0);assert.equal(p.hand.length,1);
+`);
+test("Aoshi’s Commands asks each controller independently and awards no Kills",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=['anm-003-aoshiscommands'];p.catalysts[0]=slot('qa-low');p.catalysts[1]=slot('qa-mid');
+ q.catalysts[0]=slot('qa-low');q.catalysts[1]=slot('qa-recoil');
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(getAnmChoice(s,0).options.length,2);assert.equal(getAnmChoice(s,1),null);
+ assert(!resolveAnmChoice(s,1,1).ok);assert(!advancePhase(s).ok);
+ assert(resolveAnmChoice(s,0,1).ok);assert(p.catalysts[1] && q.catalysts[0]);
+ assert.equal(getAnmChoice(s,0),null);assert(resolveAnmChoice(s,1,0).ok);
+ assert.equal(p.catalysts[1],null);assert.equal(q.catalysts[0],null);
+ assert(p.catalysts[0] && q.catalysts[1]);assert.equal(p.kills+q.kills,0);
+`);
+test("Kauro’s Cry offers only Himura choices and leaves unrelated cards in the Deck",`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ const himura=CTF_CARDS.find(c=>c.name==='Himura Kenshin').id;
+ p.hand=['anm-011-kauroscry'];p.deck=['qa-low',himura,himura];
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(getAnmChoice(s,0).options.length,1);assert(!resolveAnmChoice(s,0,'qa-low').ok);
+ assert(resolveAnmChoice(s,0,himura).ok);assert.equal(p.hand[0],himura);assert(p.deck.includes('qa-low'));
+`);
+test("Aearth opens a Palm-only search after a direct attack despite an earlier battle result",`
+ const s=phase(fresh(),'battle'), p=s.players[0];
+ p.catalysts[0]=slot('anm-010-aearth');p.deck=['qa-low','qa-trick'];
+ s.lastBattleResult={type:'kill'};
+ assert(executeAttackCore(s,0,0,1,-1).ok);
+ assert.equal(getAnmChoice(s,0).options[0].value,'qa-trick');
+ assert(resolveAnmChoice(s,0,'qa-trick').ok);assert(p.hand.includes('qa-trick'));
+`);
+test("Amakakuro requires face-up Himura and destroys opposing cards without a Kill",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ const himura=CTF_CARDS.find(c=>c.name==='Himura Kenshin').id;
+ p.hand=['anm-013-amakakuroryonoherimeki'];q.catalysts[0]={...slot(himura),faceDown:true};
+ assert(!activatePalmTrick(s,0,0).ok);assert.equal(p.chi,10000);
+ q.catalysts[0].faceDown=false;q.catalysts[2]=slot('qa-mid');
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(p.chi,8000);assert(q.catalysts.every(item=>!item));assert.equal(p.kills,0);
+`);
+test("Terra’s Past stays attached and gives only Terra-Slade’s Partner direct attack access",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=["anm-004-terraspast"];
+ p.catalysts[0]=slot('qa-mid');p.catalysts[1]=slot('anm-000-terrasladespartner');q.catalysts[0]=slot('qa-low');
+ const before=getEffectivePressure(s,0,1);
+ assert(!activatePalmTrick(s,0,0,{targetZone:0}).ok);
+ assert(activatePalmTrick(s,0,0,{targetZone:1}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(getEffectivePressure(s,0,1),before+500);assert(getLegalAttackTargets(s,0,1).includes(-1));
+ assert(!getLegalAttackTargets(s,0,0).includes(-1));
+ assert(destroyTrickTarget(s,{player:0,zone:1}));
+ assert.equal(getEffectivePressure(s,0,1),before);assert(!getLegalAttackTargets(s,0,1).includes(-1));
+`);
+test("Reaper bypasses a Sword requirement and caps attachments at two",`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ p.hand=['anm-012-reversebladesword','anm-022-rapier','anm-002-curseoftheflameghost'];
+ p.catalysts[0]=slot('anm-021-reapermasterswordsman');const before=getEffectivePressure(s,0,0);
+ assert(activatePalmTrick(s,0,0,{targetZone:0}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(getEffectivePressure(s,0,0),before+900);
+ assert(activatePalmTrick(s,0,0,{targetZone:0}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(getEffectivePressure(s,0,0),before+1900);
+ assert(!activatePalmTrick(s,0,0,{targetZone:0}).ok);
+ p.catalysts[0].faceDown=true;reconcileAttachedPalmTricks(s);assert.equal(p.tricks.filter(Boolean).length,0);
+`);
+test("Hyottoko’s Burn follows its opposing attachment and destroys after three turns",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=['anm-002-hyottokosburn'];p.catalysts[0]=slot('qa-low');q.catalysts[0]=slot('qa-mid');
+ assert(activatePalmTrick(s,0,0,{targetZone:0}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(getEffectivePressure(s,1,0),1000);assert.equal(getEffectivePressure(s,0,0),1000);
+ s.turn++;resolveHyottokoBurns(s);assert(q.catalysts[0]);
+ s.activePlayer=1;resolveHyottokoBurns(s);assert.equal(q.catalysts[0],null);
+ assert(q.void.includes('qa-mid'));assert(p.void.includes('anm-002-hyottokosburn'));assert.equal(p.kills,0);
+`);
+test("Zero Degrees must be first in Action and blocks Palm and Concealed setting for two player turns",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=['qa-mid','anm-014-zerodegrees','qa-trick'];q.hand=['qa-trick'];
+ assert(normalSummon(s,0,0,0,'atk',[]).ok);assert(!activatePalmTrick(s,0,0).ok);
+ s._actionStartedTurn=-1;
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert(!setTrick(s,0,0,1).ok);
+ finalizeTurnSwitch(s);s.phaseName='action';assert(!setTrick(s,1,0,1).ok);
+ finalizeTurnSwitch(s);s.phaseName='action';assert(setTrick(s,0,0,1).ok);
+`);
+test("Ultimate Price searches, consumes one Spawn and suppresses attacks and effects for three player turns",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=['anm-002-ultimateprice'];p.deck=['anm-000-reesethegreatsgundam','anm-002-roadtogreatness','qa-mid'];
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(p.chi,10000);assert.equal(getAnmChoice(s,0).options.length,2);
+ assert(resolveAnmChoice(s,0,'anm-000-reesethegreatsgundam').ok);
+ assert.equal(p.chi,7500);assert(p.deck.includes('anm-002-roadtogreatness'));assert.equal(p.specialSummonCount,1);
+ assert(isUltimatePriceAttackLocked(s,p.catalysts[0]));s.turn++;assert(isUltimatePriceAttackLocked(s,p.catalysts[0]));
+ s.activePlayer=1;assert(!isUltimatePriceAttackLocked(s,p.catalysts[0]));assert.equal(q.hand.length,6);
+`);
+test("The Chosen One ignores non-Catalyst hand cards and tracks the exact spawned copy",`
+ const s=phase(fresh(),'battle'), p=s.players[0], q=s.players[1];
+ p.catalysts[0]=slot('qa-mid');q.hand=['qa-trick'];q.deck=['qa-low','anm-001-serpent','qa-trick'];
+ q.tricks[1]={cardId:'anm-023-thechosenone',faceDown:true};
+ assert(declareAttack(s,0,0,1,-1).ok);
+ assert.equal(getChosenOneOptions(s,1,1).length,1);
+ assert(!queueConcealedResponse(s,1,1,{choiceCardId:'anm-001-serpent'}).ok);
+ assert(queueConcealedResponse(s,1,1,{choiceCardId:'qa-low'}).ok);assert.equal(q.chi,8500);
+ assert(passChain(s,0).ok);assert(passChain(s,1).ok);
+ assert.equal(q.chi,8500);assert.equal(q.catalysts[0].cardId,'qa-low');
+ q.catalysts[1]=slot('qa-low');
+ assert(destroyTrickTarget(s,{player:1,zone:1}));
+ assert.equal(q.catalysts[0],null);assert.equal(q.catalysts[1].cardId,'qa-low');assert.deepEqual(q.rfg,['qa-low']);
+`);
+test("Newz’s Warrior aura is reversible and an Ace copy is local to its duel",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1], other=phase(fresh(),'action');
+ p.catalysts[0]=slot('anm-000-acethegreat');q.catalysts[0]=slot('anm-000-newzthegreatwatcher');
+ other.players[0].catalysts[0]=slot('anm-000-acethegreat');
+ const before=getEffectivePressure(s,0,0), isolated=getEffectivePressure(other,0,0);
+ assert(activateAceCopyAbility(s,0,1,0).ok);assert.equal(p.chi,8500);
+ assert.equal(getEffectivePressure(s,0,0),before+200);
+ assert.equal(getEffectivePressure(other,0,0),isolated);
+ q.catalysts[0].faceDown=true;assert.equal(getEffectivePressure(s,0,0),before);
+ finalizeTurnSwitch(s);assert.equal(p.catalysts[0].copiedEffect,undefined);
+`);
+test("Inferno Takeover preserves position, ownership, and attachments and excludes Set Catalysts",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=['anm-026-infernotakeover'];q.catalysts[3]={...slot('anm-025-infernodragon','def'),_equipTargetId:41,atkMod:200};
+ q.catalysts[4]={...slot('anm-025-infernodragon','def'),faceDown:true};
+ q.tricks[1]={cardId:'anm-022-rapier',faceDown:false,equippedTo:41,equipEffect:'rapier'};
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ const captured=p.catalysts[0];
+ assert.equal(captured.position,'def');assert.equal(captured.owner,1);assert(q.catalysts[4].faceDown);
+ assert.equal(getAttachedPalmTricks(s,captured).length,1);assert.equal(p.chi,9000);
+ finalizeTurnSwitch(s);assert.equal(q.catalysts[3],captured);assert.equal(captured.atkMod,200);
+ assert.equal(getAttachedPalmTricks(s,captured).length,1);
+`);
+test("Phoenix Soul doubles current Pressure then destroys without awarding a Kill",`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ p.hand=['anm-003-phoenixsoul'];p.catalysts[0]={...slot('anm-025-infernodragon'),atkMod:350};
+ const pressure=getEffectivePressure(s,0,0);
+ assert(activatePalmTrick(s,0,0,{mode:'double'}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert.equal(getEffectivePressure(s,0,0),pressure*2);assert.equal(p.chi,8000);
+ finalizeTurnSwitch(s);assert.equal(p.catalysts[0],null);assert(p.void.includes('anm-025-infernodragon'));assert.equal(p.kills,0);
+`);
+test("Face-up Toolbox shuffles one Equip in Ignition, once per turn, and loses its ability when destroyed",`
+ const s=phase(fresh(),'action'), p=s.players[0];p.hand=['anm-001-toolbox','anm-022-rapier','anm-012-reversebladesword'];
+ assert(activatePalmTrick(s,0,0).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert(!activateToolboxIgnition(s,0,0).ok);s.phaseName='ignition';
+ assert(activateToolboxIgnition(s,0,0).ok);assert.equal(p.chi,9000);assert(p.deck.includes('anm-022-rapier'));
+ assert(!activateToolboxIgnition(s,0,0).ok);
+ destroyTrickTarget(s,{player:0,zone:1});resetEffectsUsed(s);assert(!activateToolboxIgnition(s,0,0).ok);
+`);
+test("Destin uses its exact recipe, then makes a separate optional Special Spawn",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ const high=CTF_CARDS.find(c=>c.cardType==='Catalyst'&&c.level>=5&&cardHasKind(c,'Warrior')).id;
+ const low=CTF_CARDS.find(c=>c.cardType==='Catalyst'&&c.pr<=1000&&cardHasKind(c,'Warrior')&&c.level<5).id;
+ p.fusionDeck=['anm-000-destinthegreatwarlord'];p.fusionEnabled=true;
+ p.catalysts[2]=slot('anm-000-newzthegreatwatcher');p.hand=[high,low];
+ const n=q.hand.length;
+ assert(fusionSummonDetailed(s,0,0,2,[2],[0],'void',{destin:{handIdx:1}}).ok);
+ assert.equal(p.catalysts[2].cardId,'anm-000-destinthegreatwarlord');assert.equal(p.catalysts[0].cardId,low);
+ assert(p.catalysts[0].cannotAttackThisTurn);assert.equal(p.specialSummonCount,2);assert.equal(q.hand.length,n+2);
+`);
+test("Serpent uses two EARTH and two WIND Void Catalysts and resolves five coin flips",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ const earth=CTF_CARDS.find(c=>c.cardType==='Catalyst'&&cardHasAlignment(c,'Earth')).id;
+ const wind=CTF_CARDS.find(c=>c.cardType==='Catalyst'&&cardHasAlignment(c,'Wind')).id;
+ p.hand=['anm-001-serpent'];p.void=[earth,earth,wind,wind];
+ assert(!normalSummon(s,0,0,0,'atk',[]).ok);
+ p.specialSummonCount=5;assert(!specialSummonSerpent(s,0,0,0,[0,1,2,3]).ok);assert.equal(p.void.length,4);
+ p.specialSummonCount=0;assert(!specialSummonSerpent(s,0,0,0,[0,0,2,3]).ok);
+ assert(specialSummonSerpent(s,0,0,0,[0,1,2,3]).ok);assert.equal(p.rfg.length,4);
+ const random=Math.random;let calls=0;
+ try{Math.random=()=>++calls<5?.1:.9;runRegisteredBattlePhaseStart(s,0);}finally{Math.random=random;}
+ assert.equal(calls,5);assert.equal(q.chi,7000);assert.equal(p.specialSummonCount,1);
+`);
+test("Road To Greatness buffs both sides and spends two counters on a legal target",`
+ const s=phase(fresh(),'battle'), p=s.players[0], q=s.players[1];
+ q.fieldTrick={cardId:'anm-002-roadtogreatness',faceDown:false,counters:1};
+ const great='anm-000-reesethegreatsgundam';
+ p.catalysts[0]={...slot(great),atkMod:2000};q.catalysts[0]=slot('qa-low');
+ const printed=getCard(great).pr;
+ assert.equal(getEffectivePressure(s,0,0),printed+2400);
+ assert(executeAttackCore(s,0,0,1,0).ok);assert.equal(q.fieldTrick.counters,2);
+ s.phaseName='action';s.activePlayer=1;q.void.push(great);
+ assert(activateRoadToGreatnessSearch(s,1,{source:'void',idx:q.void.length-1}).ok);
+ assert.equal(q.fieldTrick.counters,0);assert(q.hand.includes(great));
+`);
+test("Curse of the Flame Ghost changes Attribute and subtype only while attached",`
+ const s=phase(fresh(),'action'), p=s.players[0];p.hand=['anm-002-curseoftheflameghost'];
+ p.catalysts[0]=slot('anm-000-terrasladespartner');const target=getCard(p.catalysts[0].cardId);
+ assert(activatePalmTrick(s,0,0,{targetZone:0}).ok);assert(passChain(s,1).ok);assert(passChain(s,0).ok);
+ assert(slotHasAlignment(p.catalysts[0],target,'Fire',s));assert(slotHasKind(p.catalysts[0],target,'Vampire',s));
+ destroyTrickTarget(s,{player:0,zone:1});
+ assert(!slotHasAlignment(p.catalysts[0],target,'Fire',s));assert(!slotHasKind(p.catalysts[0],target,'Vampire',s));
+`);
+test("Nolan needs tribute Levels totaling eight and gains direct attack only on a later turn",`
+ const s=phase(fresh(),'action'), p=s.players[0], q=s.players[1];
+ p.hand=['anm-003-nolanthegreat'];p.catalysts[1]=slot('qa-mid');p.catalysts[2]=slot('qa-mid');q.catalysts[0]=slot('qa-low');
+ assert(!normalSummon(s,0,0,0,'atk',[1]).ok);assert.equal(p.hand.length,1);
+ assert(normalSummon(s,0,0,0,'atk',[1,2]).ok);assert(p.catalysts[0].cannotAttackThisTurn);
+ assert(!getLegalAttackTargets(s,0,0).includes(-1));p.catalysts[0].cannotAttackThisTurn=false;
+ assert(getLegalAttackTargets(s,0,0).includes(-1));
+`);
+test("A resolving Palm Trick stays tied to its original card and safely finishes after losing its target",`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ p.hand=['qa-trick','anm-003-phoenixsoul'];p.void=['anm-025-infernodragon'];
+ assert(activatePalmTrick(s,0,1,{mode:'revive',voidIdx:0}).ok);
+ p.void=[]; p.hand.shift();
+ assert(passChain(s,1).ok);assert(passChain(s,0).ok);assert(!s.waitingForResponse);
+ assert.equal(p.chi,10000);assert(p.void.includes('anm-003-phoenixsoul'));assert.equal(p.specialSummonCount,0);
+`);
+test("Shared Deck, Hand and Void Spawn helpers never remove a card at the cap",`
+ const s=phase(fresh(),'action'), p=s.players[0];
+ p.hand=['qa-mid'];p.deck=['qa-mid'];p.void=['qa-mid'];p.specialSummonCount=5;
+ const match=c=>c.id==='qa-mid';
+ assert(!specialSummonFromDeckByPredicate(s,0,match).ok);
+ assert(!specialSummonFromHandByPredicate(s,0,match).ok);
+ assert(!specialSummonFromVoidByPredicate(s,0,match).ok);
+ assert.equal(p.hand.length,1);assert.equal(p.deck.length,1);assert.equal(p.void.length,1);
+`);
 test('no first-turn attack or out-of-phase attack',`const s=fresh();s.players[0].catalysts[0]=slot('qa-mid');assert.equal(declareAttack(s,0,0,1,-1).ok,false);s.phaseName='battle';assert.equal(declareAttack(s,0,0,1,-1).ok,false);`);
 test('player two may attack on their first turn',`const s=fresh();s.activePlayer=1;s.phaseName='battle';s.phase=4;s.players[1].catalysts[0]=slot('qa-mid');assert.equal(declareAttack(s,1,0,0,-1).ok,true);`);
 test('Pressure versus Pressure: Kill and difference damage',`const s=phase(fresh(),'battle');s.players[0].catalysts[0]=slot('qa-mid');s.players[1].catalysts[0]=slot('qa-low');assert.equal(executeAttackCore(s,0,0,1,0).ok,true);assert.equal(s.players[0].kills,1);assert.equal(s.players[1].chi,9400);assert.equal(s.players[1].void[0],'qa-low');`);

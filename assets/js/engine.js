@@ -318,14 +318,28 @@ function sendDestroyedCatalystToVoid(state, seat, zone) {
   recordDuelCue(state, 'destroy', seat, {zone});
 }
 
+function destroyCatalystByEffect(state, seat, zone, reason, destroyedHooks) {
+  const player = state.players[seat];
+  const slot = player.catalysts[zone];
+  if (!slot) return false;
+  player.catalysts[zone] = null;
+  const owner = getCatalystOwner(slot, seat);
+  if (!slot.isToken && getCard(slot.cardId)?.sub !== 'Token') state.players[owner].void.push(slot.cardId);
+  recordDuelCue(state, 'destroy', seat, {zone});
+  addLog(state, `${getCard(slot.cardId)?.name || 'A Catalyst'} was destroyed by ${reason}.`);
+  const runHook = () => { if (!areCatalystEffectsLocked(state,slot)) runOnSelfDestroyed(state, owner, slot.cardId, {reason, zone, slot}); };
+  if (destroyedHooks) destroyedHooks.push(runHook);
+  else runHook();
+  return true;
+}
+
 function isFieldTrickActive(slot) {
   return !!(slot && !slot.faceDown);
 }
 
 function fieldTrickProvidesFusion(slot) {
   const c = slot ? getCard(slot.cardId) : null;
-  if (!c || slot.faceDown) return false;
-  return /fusion zone|fusion spawn/i.test(`${c.name||''} ${c.desc||''}`);
+  return !!(c && !slot.faceDown && /^fusion zone$/i.test(c.name.trim()) && c.cardType === 'Field Trick');
 }
 
 
@@ -334,29 +348,16 @@ function isZeroDegreesLockActive(state) {
 }
 
 function summonNamedToken(state, playerIdx, tokenId, count, sourceLabel, extraProps) {
-  const p = state.players[playerIdx];
-  let spawned = 0;
-  for (let i = 0; i < Number(count || 0); i++) {
-    if (p.specialSummonCount >= MAX_SPECIAL_SUMMONS) break;
-    const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-    if (zoneIdx < 0) break;
-    p.catalysts[zoneIdx] = Object.assign({
-      cardId: tokenId,
-      position: 'atk',
-      faceDown: false,
-      attackedThisTurn: false,
-      atkMod: 0,
-      cpMod: 0,
-      extraAttackThisTurn: 0,
-      cannotAttackThisTurn: false,
-      _cannotBeTributed: true
-    }, extraProps || {});
-    p.summonedThisTurn.add(zoneIdx);
-    addLog(state, `P${playerIdx+1} Special Spawned ${getCard(tokenId)?.name || 'a token'} to C${zoneIdx+1}${sourceLabel ? ' via ' + sourceLabel : ''}.`);
-    registerSpecialSummon(state, playerIdx, sourceLabel || 'Token Effect', zoneIdx);
-    spawned += 1;
-  }
-  return { ok: spawned > 0, summoned: spawned };
+  const player = state.players[playerIdx];
+  const card = getCard(tokenId);
+  const error = getSpecialSpawnError(state, playerIdx, card);
+  if (error) return {ok:false, summoned:0, msg:error};
+  const zones = player.catalysts.flatMap((slot, zone) => slot ? [] : [zone]).slice(0, count);
+  if (zones.length !== count || !zones.length) return {ok:false, summoned:0, msg:`Choose ${count} empty Catalyst Zones.`};
+  resolveSpecialSpawnGroup(state, playerIdx, zones.map(zone => ({
+    zone, cardId:tokenId, options:{isToken:true, _cannotBeTributed:true, ...extraProps}
+  })), sourceLabel || 'Token Effect');
+  return {ok:true, summoned:zones.length};
 }
 
 function normalizeNameToken(v) {
@@ -440,54 +441,66 @@ function addCardToHandFromDeckByPredicate(state, playerIdx, predicate) {
   return getCard(cardId);
 }
 
+function specialSummonFromPile(state, playerIdx, pile, index, sourceLabel, options) {
+  const zone = getFirstEmptyCatalystZone(state, playerIdx);
+  if (zone < 0) return {ok:false, msg:'No empty Catalyst Zone.'};
+  const id = pile[index];
+  const error = getSpecialSpawnError(state, playerIdx, getCard(id));
+  if (error) return {ok:false, msg:error};
+  pile.splice(index, 1);
+  return specialSummonToZone(state, playerIdx, id, zone, sourceLabel, options);
+}
+
 function specialSummonFromDeckByPredicate(state, playerIdx, predicate, sourceLabel) {
-  const p = state.players[playerIdx];
-  const idx = p.deck.findIndex(id => { const c = getCard(id); return c && predicate(c); });
-  if (idx < 0) return { ok:false, msg:'No valid target in the Deck.' };
-  const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-  if (zoneIdx < 0) return { ok:false, msg:'No empty Catalyst Zone.' };
-  const [cardId] = p.deck.splice(idx, 1);
-  return specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel || 'Effect');
+  const {deck} = state.players[playerIdx];
+  const index = deck.findIndex(id => {
+    const card = getCard(id);
+    return card && predicate(card);
+  });
+  if (index < 0) return {ok:false, msg:'No valid target in the Deck.'};
+  return specialSummonFromPile(state, playerIdx, deck, index, sourceLabel);
 }
 
 function specialSummonFromHandOrVoidByPredicate(state, playerIdx, predicate, sourceLabel) {
-  const p = state.players[playerIdx];
-  const handIdx = p.hand.findIndex(id => { const c = getCard(id); return c && predicate(c); });
-  if (handIdx >= 0) {
-    const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-    if (zoneIdx < 0) return { ok:false, msg:'No empty Catalyst Zone.' };
-    const [cardId] = p.hand.splice(handIdx, 1);
-    return specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel || 'Effect');
-  }
+  const {hand} = state.players[playerIdx];
+  const index = hand.findIndex(id => {
+    const card = getCard(id);
+    return card && predicate(card);
+  });
+  if (index >= 0) return specialSummonFromPile(state, playerIdx, hand, index, sourceLabel);
   return specialSummonFromVoidByPredicate(state, playerIdx, predicate, sourceLabel);
 }
 
-
 function specialSummonFromHandByPredicate(state, playerIdx, predicate, sourceLabel) {
-  const p = state.players[playerIdx];
-  const handIdx = p.hand.findIndex(id => { const c = getCard(id); return c && predicate(c); });
-  if (handIdx < 0) return { ok:false, msg:'No valid target in the hand.' };
-  const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-  if (zoneIdx < 0) return { ok:false, msg:'No empty Catalyst Zone.' };
-  const [cardId] = p.hand.splice(handIdx, 1);
-  return specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel || 'Effect');
+  const {hand} = state.players[playerIdx];
+  const index = hand.findIndex(id => {
+    const card = getCard(id);
+    return card && predicate(card);
+  });
+  if (index < 0) return {ok:false, msg:'No valid target in the hand.'};
+  return specialSummonFromPile(state, playerIdx, hand, index, sourceLabel);
 }
 
-
-function addRoadToGreatnessCounter(state, playerIdx, amount) {
-  const field = state.players[playerIdx].fieldTrick;
-  const fc = field ? getCard(field.cardId) : null;
-  if (!field || field.faceDown || !fc || !/road to greatness/i.test(fc.name || '')) return;
-  field.counters = Number(field.counters || 0) + Number(amount || 0);
-  addLog(state, `Effect Script: Road To Greatness gained ${amount || 0} counter(s). (${field.counters} total)`);
+function addRoadToGreatnessCounter(state) {
+  for (const {fieldTrick:field} of state.players) {
+    if (field?.cardId !== 'anm-002-roadtogreatness' || field.faceDown) continue;
+    field.counters = Number(field.counters || 0) + 1;
+    addLog(state, `Road To Greatness gained a counter. (${field.counters} total)`);
+  }
 }
 
 function activateRoadToGreatnessSearch(state, playerIdx, payload) {
   const p = state.players[playerIdx];
   const field = p.fieldTrick;
-  const fc = field ? getCard(field.cardId) : null;
-  if (!field || field.faceDown || !fc || !/road to greatness/i.test(fc.name || '')) return { ok:false, msg:'Road To Greatness is not active.' };
+  if (field?.cardId !== 'anm-002-roadtogreatness' || field.faceDown) return {ok:false,msg:'Road To Greatness is not active.'};
   if (Number(field.counters || 0) < 2) return { ok:false, msg:'Need 2 Road To Greatness counters.' };
+  if (!isSpawnActionAvailable(state,playerIdx)) return {ok:false,msg:'Use Road To Greatness during your Action Phase.'};
+  if (payload?.source === 'deck' && payload.idx === undefined) {
+    if (!getAnmDeckChoices(state,playerIdx,'road').length) return {ok:false,msg:'No eligible Catalyst in your Deck.'};
+    queueAnmChoice(state,{kind:'road',seat:playerIdx});
+    recordActionPhaseAction(state,playerIdx);
+    return {ok:true};
+  }
   const source = String(payload && payload.source || '');
   const idx = Number(payload && payload.idx);
   let cardId = null;
@@ -501,15 +514,22 @@ function activateRoadToGreatnessSearch(state, playerIdx, payload) {
     cardId = p.void.splice(idx, 1)[0];
   } else return { ok:false, msg:'Invalid Road To Greatness source.' };
   field.counters = Math.max(0, Number(field.counters || 0) - 2);
+  if (source === 'deck') p.deck = shuffle(p.deck);
+  recordActionPhaseAction(state,playerIdx);
   p.hand.push(cardId);
   addLog(state, `Effect Script: Road To Greatness removed 2 counters and added ${getCard(cardId)?.name || 'a card'} to hand.`);
   return { ok:true, cardId };
 }
 
+function isToolboxActive(state,seat) {
+  const player = state.players[seat];
+  return player.tricks.some(slot => slot?.cardId === 'anm-001-toolbox' && !slot.faceDown);
+}
+
 function activateToolboxIgnition(state, playerIdx, handIdx) {
   const p = state.players[playerIdx];
   if (state.phaseName !== 'ignition' || state.activePlayer !== playerIdx) return { ok:false, msg:'Toolbox can only be used during your Ignition Phase.' };
-  if (!p.toolboxActive) return { ok:false, msg:'Toolbox is not active.' };
+  if (!isToolboxActive(state,playerIdx)) return { ok:false, msg:'Toolbox is not active.' };
   if (isEffectUsed(state, playerIdx, 'anm-001-toolbox', 'toolboxAuto')) return { ok:false, msg:'Toolbox already used this turn.' };
   if (p.chi < 1000) return { ok:false, msg:'Need 1000 Chi for Toolbox.' };
   const cardId = p.hand[handIdx];
@@ -526,11 +546,13 @@ function activateToolboxIgnition(state, playerIdx, handIdx) {
 
 function specialSummonSerpent(state, playerIdx, handIdx, zoneIdx, voidIdxs) {
   const p = state.players[playerIdx];
-  if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok:false, msg:'Serpent can only be Special Spawned during your Action Phase.' };
+  if (!isSpawnActionAvailable(state,playerIdx)) return { ok:false, msg:'Serpent can only be Special Spawned during your Action Phase.' };
   const cardId = p.hand[handIdx];
   const card = getCard(cardId);
-  if (!card || !/serpent/i.test(card.name || '')) return { ok:false, msg:'Selected card is not Serpent.' };
+  if (card?.id !== 'anm-001-serpent') return { ok:false, msg:'Selected card is not Serpent.' };
   if (p.catalysts[zoneIdx] !== null) return { ok:false, msg:'Chosen Catalyst Zone is occupied.' };
+  const spawnError = getSpecialSpawnError(state, playerIdx, card, 'serpent');
+  if (spawnError) return {ok:false, msg:spawnError};
   if (!Array.isArray(voidIdxs) || voidIdxs.length !== 4) return { ok:false, msg:'Choose 4 Void cards: 2 EARTH and 2 WIND.' };
   const unique = [...new Set(voidIdxs.map(Number))];
   if (unique.length !== 4) return { ok:false, msg:'Serpent materials must be different cards.' };
@@ -541,62 +563,16 @@ function specialSummonSerpent(state, playerIdx, handIdx, zoneIdx, voidIdxs) {
     if (cardHasAlignment(mat, 'Earth')) earth += 1;
     if (cardHasAlignment(mat, 'Wind')) wind += 1;
   }
-  if (earth < 2 || wind < 2) return { ok:false, msg:'Need at least 2 EARTH and 2 WIND Catalysts from your Void.' };
+  if (earth !== 2 || wind !== 2) return { ok:false, msg:'Need at least 2 EARTH and 2 WIND Catalysts from your Void.' };
   unique.sort((a,b)=>b-a).forEach(idx => {
     const banished = p.void.splice(idx, 1)[0];
     p.rfg.push(banished);
   });
   p.hand.splice(handIdx, 1);
-  const placed = specialSummonToZone(state, playerIdx, cardId, zoneIdx, 'Serpent Special Spawn');
+  const placed = specialSummonToZone(state, playerIdx, cardId, zoneIdx, 'Serpent Special Spawn',null,'serpent');
   if (!placed.ok) return placed;
   addLog(state, 'Effect Script: Serpent removed 2 EARTH and 2 WIND Catalysts from the Void from play to Special Spawn itself.');
   return { ok:true, cardId };
-}
-
-function fusionSummonDetailed(state, playerIdx, fusionDeckIdx, zoneIdx, fieldIdxs, handIdxs, removeMode, manual) {
-  const p = state.players[playerIdx];
-  if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Fusion Spawn can only happen in your Action Phase.' };
-  const fusionId = p.fusionDeck[fusionDeckIdx];
-  const fusionCard = getCard(fusionId);
-  if (!fusionCard) return { ok:false, msg:'Invalid Fusion card.' };
-  const fusionSpec = getFusionSpec(fusionCard);
-  const materials = parseFusionMaterials(fusionCard).map(x => x.toLowerCase()).sort();
-  const chosenNames = [];
-  for (const idx of (fieldIdxs || [])) {
-    const slot = p.catalysts[idx];
-    const c = slot ? getCard(slot.cardId) : null;
-    if (!slot || !c) return { ok:false, msg:'Invalid chosen field material.' };
-    chosenNames.push(c.name.toLowerCase());
-  }
-  for (const idx of (handIdxs || [])) {
-    const c = getCard(p.hand[idx]);
-    if (!c) return { ok:false, msg:'Invalid chosen hand material.' };
-    chosenNames.push(c.name.toLowerCase());
-  }
-  if (fusionSpec && fusionSpec.pickN && fusionSpec.pool) {
-    const poolNames = fusionSpec.pool.map(m => (m.exact || m.label || '').toLowerCase());
-    if (chosenNames.length !== fusionSpec.pickN) return { ok:false, msg:`This Fusion requires exactly ${fusionSpec.pickN} materials from its crew pool.` };
-    const uniqueChosen = new Set(chosenNames);
-    if (uniqueChosen.size !== fusionSpec.pickN) return { ok:false, msg:'Each Fusion material must be a different Catalyst.' };
-    for (const cn of chosenNames) { if (!poolNames.includes(cn)) return { ok:false, msg:`"${cn}" is not a valid Fusion material for this card.` }; }
-  } else {
-    if (chosenNames.sort().join('|') !== materials.join('|')) return { ok:false, msg:'Chosen Fusion materials do not exactly match requirements.' };
-  }
-  if (p.catalysts[zoneIdx] !== null) return { ok:false, msg:'Chosen Catalyst Zone is occupied.' };
-  if (removeMode === 'rfg') {
-    (fieldIdxs || []).slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.catalysts[idx]; p.catalysts[idx] = null; if (sent) p.rfg.push(sent.cardId); });
-    (handIdxs || []).slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.hand.splice(idx,1)[0]; if (sent) p.rfg.push(sent); });
-  } else {
-    (fieldIdxs || []).slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.catalysts[idx]; p.catalysts[idx] = null; if (sent) p.void.push(sent.cardId); });
-    (handIdxs || []).slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.hand.splice(idx,1)[0]; if (sent) p.void.push(sent); });
-  }
-  p._manualSummonContext = manual || null;
-  const removedFusionId = p.fusionDeck.splice(fusionDeckIdx, 1)[0];
-  const placed = specialSummonToZone(state, playerIdx, removedFusionId, zoneIdx, removeMode === 'rfg' ? 'Fusion Zone' : 'Fusion Spawn');
-  p._manualSummonContext = null;
-  if (!placed.ok) return placed;
-  addLog(state, `Fusion materials used: ${(fusionSpec && fusionSpec.pickN) ? chosenNames.join(' + ') : materials.join(' + ')}.${removeMode === 'rfg' ? ' Materials were removed from game.' : ''}`);
-  return { ok:true, fusionId:removedFusionId };
 }
 
 function activateAceCopyAbility(state, playerIdx, targetPlayerIdx, targetZoneIdx) {
@@ -618,37 +594,23 @@ function getAllDestroyableTrickTargets(state) {
 
 function destroyTrickTarget(state, target, reason) {
   if (!target) return false;
-  const pl = state.players[target.player];
-  let cardId = null;
-  if (target.kind === 'field') {
-    if (!pl.fieldTrick) return false;
-    cardId = pl.fieldTrick.cardId;
-    pl.fieldTrick = null;
-    pl.void.push(cardId);
-  } else {
-    const slot = pl.tricks[target.zone];
-    if (!slot) return false;
-    cardId = slot.cardId;
-    pl.tricks[target.zone] = null;
-    pl.void.push(cardId);
+  const player = state.players[target.player];
+  const trick = target.kind === 'field' ? player.fieldTrick : player.tricks[target.zone];
+  if (!trick) return false;
+  if (target.kind === 'field') player.fieldTrick = null;
+  else player.tricks[target.zone] = null;
+  const c = getCard(trick.cardId);
+  player.void.push(trick.cardId);
+  addLog(state,`${c?.name || 'A Trick'} was destroyed${reason ? ' by ' + reason : ''}.`);
+  if (trick.chosenOneLink) {
+    state.players.forEach((controller,seat) => controller.catalysts.forEach((slot,zone) => {
+      if (slot?._chosenOneLink !== trick.chosenOneLink) return;
+      controller.catalysts[zone] = null;
+      state.players[getCatalystOwner(slot,seat)].rfg.push(slot.cardId);
+      addLog(state, `${getCard(slot.cardId)?.name || 'The linked Catalyst'} was removed from game by The Chosen One.`);
+    }));
   }
-  const c = getCard(cardId);
-  addLog(state, `Effect Script: ${c?.name || 'A Trick'} was destroyed${reason ? ' by ' + reason : ''}.`);
-  if (c && /the chosen one/i.test(c.name || '')) {
-    const linkedId = target.kind === 'trick' && slot ? slot.linkedChosenOneCardId : null;
-    if (linkedId) {
-      for (let z = 0; z < 5; z++) {
-        const fieldSlot = pl.catalysts[z];
-        if (fieldSlot && fieldSlot.cardId === linkedId) {
-          pl.catalysts[z] = null;
-          pl.rfg.push(linkedId);
-          addLog(state, `Effect Script: The Chosen One was destroyed, so ${getCard(linkedId)?.name || 'the linked Catalyst'} was removed from game.`);
-          break;
-        }
-      }
-    }
-  }
-  if (c && /blazeing inferno/i.test(c.name || '')) pl.blazeingInferno = 0;
+  reconcileAttachedPalmTricks(state);
   if (c && /saiyan space pod/i.test(c.name || '')) {
     const res = specialSummonFromDeckByPredicate(state, target.player, cc => cc.cardType === 'Catalyst' && cardHasKind(cc, 'Saiyan') && Number(cc.level || 0) <= 4, c.name);
     addLog(state, res.ok ? 'Effect Script: Saiyan Space Pod Special Spawned a Level 4 or lower Saiyan from the Deck.' : `Effect Script: Saiyan Space Pod found no valid Saiyan target. (${res.msg})`);
@@ -1120,13 +1082,6 @@ regEffect('ff7-035-cloudtheuntouchable', {  // actual ID in DB
   type: 'immune', tag: 'immuneConcealed', immuneTo: 'concealed'
 });
 
-// === NEWZ — CONTINUOUS WARRIOR PR BOOST ===
-regEffect('anm-000-newzthegreatwatcher', {
-  type: 'continuous', tag: 'warriorBoost',
-  condition: 'kindOnField', conditionKind: 'Warrior', prBoostAll: 200,
-  log: 'all Warrior-Type Catalysts gain 200 Pressure'
-});
-
 // === DESTIN — ON FUSION SPAWN, SS WARRIOR ≤1000 PR FROM HAND ===
 regEffect('anm-000-destinthegreatwarlord', {
   type: 'onSummon', tag: 'fusionSS',
@@ -1191,9 +1146,7 @@ regEffect('tt1-016-volcano', [
   { type:'fieldAuraPR', tag:'volcanoFire', prBoostAll:400, targetAlignment:'fire' },
   { type:'fieldAuraPR', tag:'volcanoWater', prBoostAll:-200, targetAlignment:'water' }
 ]);
-regEffect('anm-002-roadtogreatness', { type:'fieldAuraPR', tag:'roadGreat', prBoostAll:400, targetNameIncludes:'the great' });
 regEffect('anm-001-serpent', { type:'onBattlePhaseStart', tag:'serpentCoin', action:'custom_serpentCoin' });
-regEffect('anm-003-nolanthegreat', { type:'onSummon', tag:'nolanSummon', action:'custom_nolan' });
 regEffect('anm-010-aearth', { type:'onBattleDamage', tag:'aearthSearch', action:'searchPalm', directOnly:true, log:'searched a Palm Trick after a direct attack' });
 
 regEffect('cc1-035-lavaboy', { type:'onSelfDestroyed', tag:'lavaBoy', action:'custom_lavaboy' });
@@ -2162,7 +2115,7 @@ function resolveRegistryIds() {
 function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
   const slot = state.players[playerIdx].catalysts[zoneIdx];
   if (!slot) return;
-  const effects = getAllCardEffects(slot.cardId);
+  const effects = [...getCatalystEffects(state, slot), ...inferCommonStringEffects(slot.cardId)];
   const p = state.players[playerIdx];
   for (const eff of effects) {
     if (eff.type !== 'onSummon') continue;
@@ -2171,7 +2124,10 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
       if (!steal.ok) addLog(state, `Effect Script: ${getCard(slot.cardId)?.name || 'A Catalyst'} had no valid Catalyst to take control of on spawn.`);
     } else if (eff.action === 'searchByName') {
       const found = addCardToHandFromDeckByNameToken(state, playerIdx, eff.names);
-      if (found) addLog(state, `Effect Script: ${getCard(slot.cardId)?.name} ${eff.log || 'searched a card'}.`);
+      if (found) {
+        if (slot.cardId === 'anm-000-reesethegreatsgundam') p.deck = shuffle(p.deck);
+        addLog(state, `Effect Script: ${getCard(slot.cardId)?.name} ${eff.log || 'searched a card'}.`);
+      }
     } else if (eff.action === 'custom_monarchAntares') {
       const opp = state.players[1 - playerIdx];
       let destroyed = 0;
@@ -2212,6 +2168,7 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
       }
       if (spawned) addLog(state, `Effect Script: Sung Jinwoo created ${spawned} Shadow Token(s) (800/800).`);
     } else if (eff.action === 'custom_destin') {
+      if (!p.catalysts[zoneIdx]?._fusionMaterialIds) continue;
       const ctx = state._manualSummonContext && state._manualSummonContext.destin;
       const handIdx = ctx && typeof ctx.handIdx === 'number' ? ctx.handIdx : p.hand.findIndex(id => {
         const hc = getCard(id);
@@ -2220,12 +2177,16 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
       if (handIdx >= 0) {
         const emptyZone = getFirstEmptyCatalystZone(state, playerIdx);
         if (emptyZone >= 0) {
-          const ssId = p.hand.splice(handIdx, 1)[0];
+          const ssId = p.hand[handIdx];
           const ssCard = getCard(ssId);
-          p.catalysts[emptyZone] = { cardId: ssId, position: 'atk', faceDown: false, attackedThisTurn: false, atkMod: 0, cpMod: 0, extraAttackThisTurn: 0, cannotAttackThisTurn: true };
-          p.summonedThisTurn.add(emptyZone);
-          registerSpecialSummon(state, playerIdx, 'Destin The Great Warlord', emptyZone);
-          addLog(state, `Effect Script: Destin Special Spawned ${ssCard?.name || 'a Warrior'} from hand (cannot attack this turn).`);
+          if (!ssCard || ssCard.cardType !== 'Catalyst' || Number(ssCard.pr || 0) > 1000 ||
+              !cardHasKind(ssCard, 'Warrior') || getSpecialSpawnError(state, playerIdx, ssCard)) continue;
+          p.hand.splice(handIdx, 1);
+          const prior = state._manualSummonContext;
+          state._manualSummonContext = null;
+          try {
+            specialSummonToZone(state, playerIdx, ssId, emptyZone, 'Destin The Great Warlord', {cannotAttackThisTurn:true});
+          } finally { state._manualSummonContext = prior; }
         }
       }
     } else if (eff.action === 'custom_magusSearch') {
@@ -2258,27 +2219,14 @@ function runRegisteredOnSummon(state, playerIdx, zoneIdx) {
     } else if (eff.action === 'custom_hinataSummon') {
       const nejiHand = p.hand.findIndex(id=>cardNameHas(getCard(id)||{},'neji'));
       const nejiVoid = p.void.findIndex(id=>cardNameHas(getCard(id)||{},'neji'));
-      const ez = getFirstEmptyCatalystZone(state,playerIdx);
-      if (ez >= 0) {
-        let nId;
-        if (nejiHand>=0) { [nId]=p.hand.splice(nejiHand,1); }
-        else if (nejiVoid>=0) { [nId]=p.void.splice(nejiVoid,1); }
-        if (nId) { p.catalysts[ez]={cardId:nId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false}; registerSpecialSummon(state,playerIdx,'Hinata',ez); addLog(state,`Effect Script: Hinata Special Spawned ${getCard(nId)?.name||'Neji'}.`); }
-      }
+      const source = nejiHand >= 0 ? p.hand : p.void;
+      const index = nejiHand >= 0 ? nejiHand : nejiVoid;
+      if (index >= 0) specialSummonFromPile(state, playerIdx, source, index, 'Hinata');
     } else if (eff.action === 'custom_nidaimeBlock') {
       p._nidaimeBlockTurns=2; state._nidaimeOwner=playerIdx;
       addLog(state,'Effect Script: Nidaime blocked opponent attacks for 2 turns (acts as Deep Sea).');
     } else if (eff.action === 'custom_quentSSBlue') {
-      const bi = p.hand.findIndex(id=>cardNameHas(getCard(id)||{},'blue - wolf mode'));
-      if (bi >= 0) {
-        const ez = getFirstEmptyCatalystZone(state,playerIdx);
-        if (ez >= 0) {
-          const [bId]=p.hand.splice(bi,1);
-          p.catalysts[ez]={cardId:bId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-          registerSpecialSummon(state,playerIdx,'Quent Yaiden',ez);
-          addLog(state,`Effect Script: Quent Yaiden Special Spawned ${getCard(bId)?.name||'Blue Wolf Mode'} from hand.`);
-        }
-      }
+      specialSummonFromHandByPredicate(state, playerIdx, card => cardNameHas(card, 'blue - wolf mode'), 'Quent Yaiden');
     } else if (eff.action === 'custom_eggbotTokens') {
       let placed=0;
       for (let i=0;i<2;i++) { const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0) break; p.catalysts[ez]={cardId:'__minibot_token__',position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false,isToken:true,tokenName:'Minibot Token',tokenPR:500,tokenCP:1000}; placed++; }
@@ -2327,6 +2275,7 @@ function getInferredAuraBoost(state, targetPlayerIdx, zoneIdx, statKey) {
     }
     if (srcPlayer.fieldTrick && !srcPlayer.fieldTrick.faceDown) sourceIds.push(srcPlayer.fieldTrick.cardId);
     for (const sourceId of sourceIds) {
+      if (['anm-024-blazeinginferno','anm-000-newzthegreatwatcher','anm-002-roadtogreatness'].includes(sourceId)) continue;
       for (const eff of inferCommonStringEffects(sourceId)) {
         if (eff.type !== (statKey === 'cp' ? 'fieldAuraCP' : 'fieldAuraPR')) continue;
         if (!auraAppliesToTargetPlayer(sourcePlayerIdx, targetPlayerIdx, eff)) continue;
@@ -2447,7 +2396,7 @@ function getRegisteredPRBoost(state, playerIdx, zoneIdx) {
   const slot = state.players[playerIdx].catalysts[zoneIdx];
   if (!slot) return 0;
   const slotCard = getCard(slot.cardId);
-  const effects = getCardEffects(slot.cardId);
+  const effects = getCatalystEffects(state, slot);
   const p = state.players[playerIdx];
   let boost = 0;
 
@@ -2465,7 +2414,7 @@ function getRegisteredPRBoost(state, playerIdx, zoneIdx) {
   for (let z = 0; z < 5; z++) {
     const otherSlot = p.catalysts[z];
     if (!otherSlot) continue;
-    for (const eff of getCardEffects(otherSlot.cardId)) {
+    for (const eff of getCatalystEffects(state, otherSlot)) {
       if (eff.type !== 'continuous' || !eff.prBoostAll) continue;
       if (eff.condition === 'kindOnField' && slotCard && slotHasKind(slot, slotCard, eff.conditionKind, state)) boost += eff.prBoostAll;
     }
@@ -2487,15 +2436,24 @@ function getRegisteredPRBoost(state, playerIdx, zoneIdx) {
     if (trickCard && /jessica'?s love/i.test(trickCard.name || '') && cardNameHas(slotCard, 'vash')) boost += 300;
   }
 
-  if (p.blazeingInferno && isFieldTrickActive(p.fieldTrick) && /volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '') && slotCard && slotHasAlignment(slot, slotCard, 'Fire', state)) {
-    boost += 1000 * Number(p.blazeingInferno || 0);
+  if (!slot.faceDown && slotHasKind(slot,slotCard,'Warrior',state)) {
+    boost += state.players.reduce((total, player) => total + player.catalysts.filter(source =>
+      catalystProvidesEffect(state,source,'anm-000-newzthegreatwatcher')).length * 200, 0);
+  }
+  if (!slot.faceDown && slotCard && /\bthe great\b/.test(normalizeNameToken(slotCard.name))) {
+    boost += state.players.filter(player => isFieldTrickActive(player.fieldTrick) &&
+      player.fieldTrick.cardId === 'anm-002-roadtogreatness').length * 400;
+  }
+  if (!slot.faceDown && hasActiveBlazingInferno(state) && slotCard && slotHasAlignment(slot, slotCard, 'Fire', state)) {
+    boost += 1000;
   }
   const attached = getAttachedPalmTricks(state, slot);
   boost += attached.filter(trick => trick.equipEffect === 'rapier').length * 800;
-  if (isReaperSwordsman(slotCard)) {
+  boost += attached.reduce((total, trick) => total + ({terraPast:500, reverseBladeSword:700, sakabato:700, hyottokoBurn:-600}[trick.equipEffect] || 0), 0);
+  if (isReaperSwordsman(slotCard) && !areCatalystEffectsLocked(state, slot)) {
     boost += Math.min(2, Number(slot._equipCount || 0) + attached.length) * 200;
   }
-  if (slotCard && /inferno dragon/i.test(slotCard.name || '') && p.blazeingInferno && isFieldTrickActive(p.fieldTrick) && /volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '')) {
+  if (catalystProvidesEffect(state, slot, 'anm-025-infernodragon') && hasActiveBlazingInferno(state)) {
     boost += 300;
   }
   if (slotCard && /vash - fighter of peace/i.test(slotCard.name || '')) {
@@ -2530,7 +2488,7 @@ function getRegisteredCPBoost(state, playerIdx, zoneIdx) {
   const slot = state.players[playerIdx].catalysts[zoneIdx];
   if (!slot) return 0;
   const slotCard = getCard(slot.cardId);
-  const effects = getCardEffects(slot.cardId);
+  const effects = getCatalystEffects(state, slot);
   const p = state.players[playerIdx];
   let boost = 0;
   for (const eff of effects) {
@@ -2545,7 +2503,7 @@ function getRegisteredCPBoost(state, playerIdx, zoneIdx) {
       boost += eff.cpBoostAll;
     }
   }
-  if (slotCard && /inferno dragon/i.test(slotCard.name || '') && p.blazeingInferno && isFieldTrickActive(p.fieldTrick) && /volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '')) {
+  if (catalystProvidesEffect(state, slot, 'anm-025-infernodragon') && hasActiveBlazingInferno(state)) {
     boost += 200;
   }
   if (slotCard && /vash - fighter of peace/i.test(slotCard.name || '')) {
@@ -2564,13 +2522,25 @@ function hasDoubleAttack(cardId) {
   return hasEffectType(cardId, 'doubleAttack');
 }
 
-function runRegisteredOnBattleDamage(state, attackerPlayer, attackerZone, defenderPlayer, damage) {
+function catalystProvidesEffect(state, slot, id) {
+  return Boolean(slot && !slot.faceDown && !areCatalystEffectsLocked(state, slot) &&
+    (slot.cardId === id || (slot.copiedEffect?.turn === getPlayerTurnNumber(state) && slot.copiedEffect.cardId === id)));
+}
+
+function getCatalystEffects(state, slot) {
+  if (!slot || slot.faceDown || areCatalystEffectsLocked(state, slot)) return [];
+  const ids = slot.copiedEffect?.turn === getPlayerTurnNumber(state) ? [slot.cardId,slot.copiedEffect.cardId] : [slot.cardId];
+  return ids.flatMap(getCardEffects);
+}
+
+function runRegisteredOnBattleDamage(state, attackerPlayer, attackerZone, defenderPlayer, damage, direct = false) {
   const slot = state.players[attackerPlayer].catalysts[attackerZone];
-  if (!slot || damage <= 0) return;
-  const effects = getCardEffects(slot.cardId);
+  if (!slot || areCatalystEffectsLocked(state, slot)) return;
+  const effects = getCatalystEffects(state, slot);
   for (const eff of effects) {
     if (eff.type !== 'onBattleDamage') continue;
-    if (eff.directOnly && state.lastBattleResult && state.lastBattleResult.type !== 'direct') continue;
+    if (eff.directOnly && !direct) continue;
+    if (damage <= 0 && eff.tag !== 'aearthSearch') continue;
     if (eff.action === 'oppDiscardRandom') {
       const opp = state.players[defenderPlayer];
       if (opp.hand.length > 0) {
@@ -2583,6 +2553,8 @@ function runRegisteredOnBattleDamage(state, attackerPlayer, attackerZone, defend
     } else if (eff.action === 'draw') {
       for (let i = 0; i < (eff.count || 1); i++) drawCard(state, attackerPlayer);
       addLog(state, `Effect Script: ${getCard(slot.cardId)?.name} ${eff.log}.`);
+    } else if (eff.tag === 'aearthSearch') {
+      queueAnmChoice(state, {kind:'aearth', seat:attackerPlayer});
     } else if (eff.action === 'searchPalm') {
       const found = addCardToHandFromDeckByPredicate(state, attackerPlayer, c => c.cardType === 'Palm Trick');
       if (found) addLog(state, `Effect Script: ${getCard(slot.cardId)?.name} ${eff.log || 'searched a Palm Trick'}. (${found.name})`);
@@ -2603,7 +2575,7 @@ function runRegisteredOnBattleDamage(state, attackerPlayer, attackerZone, defend
 function runRegisteredOnBattleResult(state, attackerPlayer, attackerZone, defenderPlayer, defenderZone, result) {
   const slot = state.players[attackerPlayer].catalysts[attackerZone];
   if (!slot) return;
-  const effects = getCardEffects(slot.cardId);
+  const effects = getCatalystEffects(state, slot);
   for (const eff of effects) {
     if (eff.type !== 'onBattleResult') continue;
     if (eff.resultType && eff.resultType !== result.type) continue;
@@ -2662,7 +2634,7 @@ function runRegisteredOnBattleResult(state, attackerPlayer, attackerZone, defend
 function runRegisteredBattleCalcBoost(state, playerIdx, zoneIdx) {
   const slot = state.players[playerIdx].catalysts[zoneIdx];
   if (!slot) return 0;
-  const effects = getCardEffects(slot.cardId);
+  const effects = getCatalystEffects(state, slot);
   let boost = 0;
   for (const eff of effects) {
     if (eff.type !== 'onBattleCalc') continue;
@@ -2681,7 +2653,7 @@ function runRegisteredPalmTriggers(state, activatingPlayer) {
     for (let z = 0; z < 5; z++) {
       const slot = pl.catalysts[z];
       if (!slot) continue;
-      const effects = getCardEffects(slot.cardId);
+      const effects = getCatalystEffects(state, slot);
       for (const eff of effects) {
         if (eff.type !== 'onAnyPalmUsed') continue;
         if (eff.side === 'self' && activatingPlayer !== p) continue;
@@ -2700,7 +2672,7 @@ function runRegisteredConcealedTriggers(state, activatingPlayer) {
     for (let z = 0; z < 5; z++) {
       const slot = pl.catalysts[z];
       if (!slot) continue;
-      const effects = getCardEffects(slot.cardId);
+      const effects = getCatalystEffects(state, slot);
       for (const eff of effects) {
         if (eff.type !== 'onAnyConcealedUsed') continue;
         if (eff.side === 'self' && activatingPlayer !== p) continue;
@@ -2719,7 +2691,7 @@ function runRegisteredOpponentDrawTriggers(state, drawingPlayer) {
   for (let z = 0; z < 5; z++) {
     const slot = pl.catalysts[z];
     if (!slot) continue;
-    const effects = getCardEffects(slot.cardId);
+    const effects = getCatalystEffects(state, slot);
     for (const eff of effects) {
       if (eff.type !== 'onOpponentDraw') continue;
       if (isEffectUsed(state, oppPlayer, slot.cardId, eff.tag)) continue;
@@ -2735,7 +2707,7 @@ function runRegisteredAllyDestroyed(state, ownerPlayer, destroyedZone) {
     if (z === destroyedZone) continue;
     const slot = pl.catalysts[z];
     if (!slot) continue;
-    const effects = getCardEffects(slot.cardId);
+    const effects = getCatalystEffects(state, slot);
     for (const eff of effects) {
       if (eff.type !== 'onAllyCatalystDestroyed') continue;
       if (isEffectUsed(state, ownerPlayer, slot.cardId, eff.tag)) continue;
@@ -2797,43 +2769,19 @@ function executeTriggeredAction(state, playerIdx, zoneIdx, eff) {
 
 // ── ACE THE GREAT: Active Ability — copy target's effect ──
 function runAceCopyAbility(state, playerIdx, targetPlayerIdx, targetZoneIdx) {
+  if (!isSpawnActionAvailable(state, playerIdx)) return {ok:false,msg:'Use Ace during your Action Phase.'};
   const p = state.players[playerIdx];
-  const aceZone = p.catalysts.findIndex(s => s && /ace the great/i.test(getCard(s.cardId)?.name || ''));
-  if (aceZone < 0) return { ok: false, msg: 'Ace The Great is not on the field.' };
-  if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Can only activate during your Action Phase.' };
-  const aceSlot = p.catalysts[aceZone];
-  if (isEffectUsed(state, playerIdx, aceSlot.cardId, 'copyEffect')) return { ok: false, msg: 'Ace already used copy this turn.' };
-  if (p.chi < 1500) return { ok: false, msg: 'Not enough Chi (need 1500).' };
-  const targetSlot = state.players[targetPlayerIdx].catalysts[targetZoneIdx];
-  if (!targetSlot) return { ok: false, msg: 'No Catalyst in that zone to copy.' };
-  const targetCard = getCard(targetSlot.cardId);
-  if (!targetCard) return { ok: false, msg: 'Invalid target card.' };
-
+  const ace = p.catalysts.find(slot => slot?.cardId === 'anm-000-acethegreat' &&
+    !slot.faceDown && !areCatalystEffectsLocked(state, slot) && slot.copiedEffect?.turn !== getPlayerTurnNumber(state));
+  if (!ace) return {ok:false,msg:'Choose a face-up Ace The Great that can copy this turn.'};
+  const target = state.players[targetPlayerIdx]?.catalysts[targetZoneIdx];
+  if (!target || target.faceDown || target === ace) return {ok:false,msg:'Choose another face-up Catalyst.'};
+  if (p.chi < 1500) return {ok:false,msg:'Ace The Great needs 1500 Chi.'};
   p.chi -= 1500;
-  // Copy target's stat modifiers and registry effects temporarily
-  aceSlot.atkMod = Number(aceSlot.atkMod || 0) + Number(targetSlot.atkMod || 0);
-  aceSlot.tempAtkMod = Number(aceSlot.tempAtkMod || 0) + Number(targetSlot.atkMod || 0);
-  aceSlot.cpMod = Number(aceSlot.cpMod || 0) + Number(targetSlot.cpMod || 0);
-  // Copy target's registry effects for this turn
-  const targetEffects = getCardEffects(targetSlot.cardId);
-  if (targetEffects.length) {
-    if (!EFFECT_REGISTRY[aceSlot.cardId]) EFFECT_REGISTRY[aceSlot.cardId] = [];
-    for (const eff of targetEffects) {
-      const copy = Object.assign({}, eff, { _copiedByAce: true, tag: 'aceCopy_' + eff.tag });
-      EFFECT_REGISTRY[aceSlot.cardId].push(copy);
-    }
-    aceSlot._aceCopiedEffects = true;
-  }
-  markEffectUsed(state, playerIdx, aceSlot.cardId, 'copyEffect');
-  addLog(state, `Effect Script: Ace The Great paid 1500 Chi and copied ${targetCard.name}'s effects until End Phase.`);
-  return { ok: true };
-}
-
-// Clean up Ace's copied effects at end of turn
-function cleanupAceCopiedEffects() {
-  for (const [cardId, effects] of Object.entries(EFFECT_REGISTRY)) {
-    EFFECT_REGISTRY[cardId] = effects.filter(e => !e._copiedByAce);
-  }
+  ace.copiedEffect = {cardId:target.cardId, turn:getPlayerTurnNumber(state)};
+  recordActionPhaseAction(state, playerIdx);
+  addLog(state, `Ace The Great copied ${getCard(target.cardId)?.name || 'the chosen Catalyst'} until the End Phase.`);
+  return {ok:true};
 }
 
 // ── HIEI THE GREAT: Battle phase start — dice roll ──
@@ -2842,7 +2790,7 @@ function runRegisteredBattlePhaseStart(state, playerIdx) {
   for (let z = 0; z < 5; z++) {
     const slot = p.catalysts[z];
     if (!slot) continue;
-    const effects = getCardEffects(slot.cardId);
+    const effects = getCatalystEffects(state, slot);
     for (const eff of effects) {
       if (eff.type !== 'onBattlePhaseStart') continue;
       if (isEffectUsed(state, playerIdx, slot.cardId, eff.tag)) continue;
@@ -2891,9 +2839,9 @@ function runRegisteredBattlePhaseStart(state, playerIdx) {
         markEffectUsed(state, playerIdx, slot.cardId, eff.tag);
       } else if (eff.action === 'custom_serpentCoin') {
         const card = getCard(slot.cardId);
-        let heads = 0;
-        for (let i = 0; i < 5; i++) if (Math.random() < 0.5) heads += 1;
-        addLog(state, `Effect Script: ${card?.name || 'Serpent'} flipped 5 coins and got ${heads} head(s).`);
+        const coins = Array.from({length:5},()=>Math.random() < 0.5 ? 'Heads' : 'Tails');
+        const heads = coins.filter(coin=>coin==='Heads').length;
+        addLog(state, `Effect Script: ${card?.name || 'Serpent'} flipped ${coins.join(', ')}.`);
         if (heads >= 4) {
           const opp = state.players[1 - playerIdx];
           applyChiDamage(state, opp, 3000);
@@ -2987,10 +2935,7 @@ function specialSummonFromVoidByPredicate(state, playerIdx, predicate, sourceLab
     return c && predicate(c);
   });
   if (voidIdx < 0) return { ok:false, msg:'No valid target in the Void.' };
-  const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-  if (zoneIdx < 0) return { ok:false, msg:'No empty Catalyst Zone.' };
-  const [cardId] = p.void.splice(voidIdx, 1);
-  return specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel || 'Effect');
+  return specialSummonFromPile(state, playerIdx, p.void, voidIdx, sourceLabel);
 }
 
 
@@ -3067,19 +3012,16 @@ function queueDelayedRevive(state, playerIdx, cardId, revive) {
 function processDelayedRevives(state, playerIdx) {
   if (!state._delayedRevives || !state._delayedRevives.length) return;
   const remain = [];
-  for (const entry of state._delayedRevives) {
+  const pending = state._delayedRevives.slice();
+  for (const entry of pending) {
     if (entry.playerIdx !== playerIdx || state.turn < entry.reviveTurn) { remain.push(entry); continue; }
     const p = state.players[playerIdx];
     const voidIdx = p.void.findIndex(id => id === entry.cardId);
-    const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-    if (voidIdx >= 0 && zoneIdx >= 0) {
-      p.void.splice(voidIdx, 1);
-      p.catalysts[zoneIdx] = { cardId: entry.cardId, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:Number(entry.prBoost || 0), cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
-      recordDuelCue(state, 'spawn', playerIdx, {zone:zoneIdx});
+    if (voidIdx >= 0 && specialSummonFromPile(state, playerIdx, p.void, voidIdx, 'Delayed revival', {atkMod:Number(entry.prBoost || 0)}).ok) {
       addLog(state, `Effect Script: ${getCard(entry.cardId)?.name || 'A Catalyst'} revived on the next Ignition Phase${entry.prBoost ? ` with +${entry.prBoost} Pressure` : ''}.`);
     } else remain.push(entry);
   }
-  state._delayedRevives = remain;
+  state._delayedRevives = [...remain, ...state._delayedRevives.slice(pending.length)];
 }
 
 function runOnSelfDestroyed(state, ownerPlayer, cardId, ctx) {
@@ -3243,6 +3185,7 @@ function runOnSelfDestroyed(state, ownerPlayer, cardId, ctx) {
 
 function runOnSummonScripts(state, playerIdx, zoneIdx, summonType) {
   const slot = state.players[playerIdx].catalysts[zoneIdx];
+  if (areCatalystEffectsLocked(state, slot)) return;
   const card = slot ? getCard(slot.cardId) : null;
   if (!card) return;
   if (card.practiceNote) {
@@ -3732,174 +3675,84 @@ function runPalmScript(state, playerIdx, card, manual) {
 } else if (name === '60,000,000,000 bounty on your head') {
   equipToFirstMatching(c => cardNameHas(c, 'vash'), { atk:700 }, { _bountyOnHead:true }, '60,000,000,000 Bounty On Your Head');
   } else if (name === '1-up mushroom') {
-    if (p.chi >= 800) { p.chi -= 800; const res = specialSummonFromVoidByPredicate(state, playerIdx, c => c.cardType === 'Catalyst', '1-Up Mushroom'); addLog(state, res.ok ? 'Effect Script: 1-Up Mushroom Special Spawned a Catalyst from the Void.' : `Effect Script: 1-Up Mushroom had no valid target. (${res.msg})`); }
+    if (p.chi >= 800) { const res = specialSummonFromVoidByPredicate(state, playerIdx, c => c.cardType === 'Catalyst', '1-Up Mushroom'); if (res.ok) p.chi -= 800; addLog(state, res.ok ? 'Effect Script: 1-Up Mushroom Special Spawned a Catalyst from the Void.' : `Effect Script: 1-Up Mushroom had no valid target. (${res.msg})`); }
   } else if (name === '2nd wind') {
-    if (p.chi >= 500) { p.chi -= 500; const res = specialSummonFromVoidByPredicate(state, playerIdx, c => c.cardType === 'Catalyst' && cardHasAlignment(c, 'Light'), '2nd Wind'); addLog(state, res.ok ? 'Effect Script: 2nd Wind Special Spawned a LIGHT Catalyst from the Void.' : `Effect Script: 2nd Wind had no valid LIGHT target. (${res.msg})`); }
+    if (p.chi >= 500) { const res = specialSummonFromVoidByPredicate(state, playerIdx, c => c.cardType === 'Catalyst' && cardHasAlignment(c, 'Light'), '2nd Wind'); if (res.ok) p.chi -= 500; addLog(state, res.ok ? 'Effect Script: 2nd Wind Special Spawned a LIGHT Catalyst from the Void.' : `Effect Script: 2nd Wind had no valid LIGHT target. (${res.msg})`); }
   } else if (name === 'keep it moving') {
     const res = summonNamedToken(state, playerIdx, '__buck_token_1000__', 3, 'Keep It Moving');
     addLog(state, `Effect Script: Keep It Moving Special Spawned ${res.summoned || 0} BuCk The Great Token(s).`);
-  } else if (name === "terra's past") {
-    const targetZone = Number(manual && manual.targetZone);
-    if (targetZone >= 0 && p.catalysts[targetZone] && cardNameHas(getCard(p.catalysts[targetZone].cardId), 'terra')) {
-      const slot = p.catalysts[targetZone];
-      slot.atkMod = Number(slot.atkMod || 0) + 500;
-      slot.tempAtkMod = Number(slot.tempAtkMod || 0) + 500;
-      slot._equipCount = Number(slot._equipCount || 0) + 1;
-      slot._terraPast = true;
-      slot._canAttackDirectly = true;
-      addLog(state, `Effect Script: Terra's Past equipped to ${getCard(slot.cardId)?.name || 'a Terra Catalyst'}.`);
-    } else addLog(state, `Effect Script: Terra's Past had no valid chosen Terra target.`);
   } else if (name === 'lightning strike') {
     const res = summonNamedToken(state, playerIdx, '__buck_token_1500__', 3, 'Lightning Strike');
     addLog(state, `Effect Script: Lightning Strike Special Spawned ${res.summoned || 0} BuCk The Great Token(s).`);
-  } else if (name === "hyottoko's burn") {
-    const opp = state.players[1 - playerIdx];
-    const targetZ = Number(manual && manual.targetZone);
-    if (targetZ >= 0 && opp.catalysts[targetZ]) {
-      const target = opp.catalysts[targetZ];
-      target.atkMod = Number(target.atkMod || 0) - 600;
-      target.tempAtkMod = Number(target.tempAtkMod || 0) - 600;
-      target._destroyOnTurn = Math.max(Number(target._destroyOnTurn || 0), state.turn + 3);
-      addLog(state, `Effect Script: Hyottoko's Burn weakened ${getCard(target.cardId)?.name || 'a Catalyst'} by 600 Pressure and marked it for destruction in 3 turns.`);
-    } else addLog(state, `Effect Script: Hyottoko's Burn had no valid chosen target.`);
-  } else if (name === "aoshi's commands") {
-    let destroyed = 0;
-    for (let px = 0; px < 2; px++) {
-      const z = state.players[px].catalysts.findIndex(Boolean);
-      if (z >= 0) {
-        const dyingId = state.players[px].catalysts[z].cardId;
-        runOnSelfDestroyed(state, px, dyingId, { reason:"Aoshi's Commands" });
-        state.players[px].catalysts[z] = null;
-        state.players[px].void.push(dyingId);
-        destroyed += 1;
-      }
+  } else if (card.id === 'anm-003-aoshiscommands') {
+    if (state.players.every(player => player.catalysts.some(Boolean))) {
+      queueAnmChoice(state, {kind:'aoshi', seat:playerIdx});
     }
-    addLog(state, `Effect Script: Aoshi's Commands destroyed ${destroyed} Catalyst(s).`);
-  } else if (name === "kauro's cry") {
-    const found = addCardToHandFromDeckByPredicate(state, playerIdx, c => cardNameHas(c, 'himura'));
-    if (found) addLog(state, `Effect Script: Kauro's Cry added ${found.name} to hand.`);
-  } else if (name === 'reverse blade sword') {
-    const targetZone = Number(manual && manual.targetZone);
-    if (targetZone >= 0 && p.catalysts[targetZone] && cardNameHas(getCard(p.catalysts[targetZone].cardId), 'himura')) {
-      const slot = p.catalysts[targetZone];
-      slot.atkMod = Number(slot.atkMod || 0) + 700;
-      slot.tempAtkMod = Number(slot.tempAtkMod || 0) + 700;
-      slot._equipCount = Number(slot._equipCount || 0) + 1;
-      slot._reverseBladeSword = true;
-      slot._equipType = 'Sword';
-      addLog(state, `Effect Script: Reverse Blade Sword equipped to ${getCard(slot.cardId)?.name || 'a Himura Catalyst'}.`);
-    } else addLog(state, `Effect Script: Reverse Blade Sword had no valid chosen Himura target.`);
-  } else if (name === 'amakakuro ryo no herimeki') {
-    const himuraOnField = state.players.some(pl => pl.catalysts.some(s => s && cardNameHas(getCard(s.cardId), 'himura')));
-    if (!himuraOnField) addLog(state, 'Effect Script: Amakakuro Ryo No Herimeki needs a Himura card on the field.');
-    else if (p.chi < 2000) addLog(state, 'Effect Script: Amakakuro Ryo No Herimeki needs 2000 Chi.');
-    else {
-      p.chi -= 2000;
-      const opp = state.players[1 - playerIdx];
-      let destroyed = 0;
-      for (let z = 0; z < 5; z++) if (opp.catalysts[z]) {
-        const dyingId = opp.catalysts[z].cardId;
-        runOnSelfDestroyed(state, 1 - playerIdx, dyingId, { reason:'Amakakuro Ryo No Herimeki' });
-        opp.catalysts[z] = null;
-        opp.void.push(dyingId);
-        destroyed += 1;
-      }
-      p.kills += destroyed;
-      addLog(state, `Effect Script: Amakakuro Ryo No Herimeki destroyed ${destroyed} opponent Catalyst(s).`);
-    }
+  } else if (card.id === 'anm-011-kauroscry') {
+    queueAnmChoice(state, {kind:'kauro', seat:playerIdx});
+  } else if (card.id === 'anm-013-amakakuroryonoherimeki') {
+    const problem = getAnmTrickActivationError(state, playerIdx, card, manual);
+    if (problem) { addLog(state, problem); return; }
+    p.chi -= 2000;
+    const hooks = [];
+    state.players[1-playerIdx].catalysts.forEach((_,zone) => destroyCatalystByEffect(state,1-playerIdx,zone,card.name,hooks));
+    for (const hook of hooks) hook();
+    reconcileAttachedPalmTricks(state);
   } else if (name === 'zero degrees') {
     state.zeroDegreesTurns = Math.max(Number(state.zeroDegreesTurns || 0), 2);
     addLog(state, 'Effect Script: Zero Degrees locked Palm and Concealed Trick play/set for the rest of this turn and the next turn.');
   } else if (name === 'ultimate price') {
-    if (p.chi < 2500) addLog(state, 'Effect Script: Ultimate Price needs 2500 Chi.');
-    else {
-      const deckIdx = Number(manual && manual.deckIdx);
-      const targetCard = getCard(p.deck[deckIdx]);
-      if (!(deckIdx >= 0) || !targetCard || targetCard.cardType !== 'Catalyst' || Number(targetCard.cp || 0) > 2000) addLog(state, 'Effect Script: Ultimate Price had no valid chosen Deck target.');
-      else {
-        p.chi -= 2500;
-        const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-        if (zoneIdx >= 0) {
-          const [ssId] = p.deck.splice(deckIdx, 1);
-          const res = specialSummonToZone(state, playerIdx, ssId, zoneIdx, 'Ultimate Price');
-          if (res.ok && typeof res.zoneIdx === 'number' && p.catalysts[res.zoneIdx]) {
-            p.catalysts[res.zoneIdx].cannotAttackThisTurn = true;
-            p.catalysts[res.zoneIdx]._cannotAttackUntilTurn = state.turn + 2;
-            p.catalysts[res.zoneIdx]._cannotActivateEffectsUntilTurn = state.turn + 2;
-            addLog(state, `Effect Script: Ultimate Price Special Spawned ${getCard(p.catalysts[res.zoneIdx].cardId)?.name || 'a Catalyst'} from the Deck. It cannot attack or use its effects for 3 turns.`);
-          }
-        } else addLog(state, 'Effect Script: Ultimate Price had no empty Catalyst Zone.');
-      }
-    }
+    const error = getAnmTrickActivationError(state, playerIdx, card, manual);
+    if (error) addLog(state, error);
+    else if (manual?.deckIdx === undefined) queueAnmChoice(state,{kind:'ultimatePrice',seat:playerIdx});
+    else resolveAnmDeckSearch(state,{kind:'ultimatePrice',seat:playerIdx},p.deck[manual.deckIdx]);
   } else if (name === 'toolbox') {
-    p.toolboxActive = (p.toolboxActive || 0) + 1;
     addLog(state, 'Effect Script: Toolbox is active. During your Ignition Phase, you may pay 1000 Chi to shuffle 1 Equip Palm Trick from your hand into your Deck.');
   } else if (name === 'phoenix soul') {
     const mode = String(manual && manual.mode || '');
     if (mode === 'revive') {
-      if (p.chi < 1000) addLog(state, 'Effect Script: Phoenix Soul needs 1000 Chi for revive mode.');
+      const error = getAnmTrickActivationError(state, playerIdx, card, manual);
+      if (error) addLog(state, error);
       else {
-        const voidIdx = Number(manual && manual.voidIdx);
-        const targetCard = getCard(p.void[voidIdx]);
-        if (!(voidIdx >= 0) || !targetCard || targetCard.cardType !== 'Catalyst' || !cardHasAlignment(targetCard, 'Fire')) addLog(state, 'Effect Script: Phoenix Soul had no valid chosen FIRE target.');
-        else {
-          p.chi -= 1000;
-          const zoneIdx = getFirstEmptyCatalystZone(state, playerIdx);
-          if (zoneIdx >= 0) {
-            const [cardId] = p.void.splice(voidIdx, 1);
-            const res = specialSummonToZone(state, playerIdx, cardId, zoneIdx, 'Phoenix Soul');
-            addLog(state, res.ok ? 'Effect Script: Phoenix Soul Special Spawned a FIRE Catalyst from the Void.' : `Effect Script: Phoenix Soul could not revive the chosen target. (${res.msg})`);
-          } else addLog(state, 'Effect Script: Phoenix Soul had no empty Catalyst Zone.');
-        }
+        p.chi -= 1000;
+        const [id] = p.void.splice(Number(manual.voidIdx), 1);
+        specialSummonToZone(state, playerIdx, id, getFirstEmptyCatalystZone(state, playerIdx), 'Phoenix Soul');
       }
     } else if (mode === 'double') {
       if (p.chi < 2000) addLog(state, 'Effect Script: Phoenix Soul needs 2000 Chi for double mode.');
       else {
         p.chi -= 2000;
         let count = 0;
-        for (const slot of p.catalysts) {
-          if (!slot) continue;
+        for (const [index, slot] of p.catalysts.entries()) {
+          if (!slot || slot.faceDown) continue;
           const c = getCard(slot.cardId);
           if (!c || !slotHasAlignment(slot, c, 'Fire', state)) continue;
-          slot.atkMod = Number(slot.atkMod || 0) + Number(c.pr || 0);
-          slot.tempAtkMod = Number(slot.tempAtkMod || 0) + Number(c.pr || 0);
+          const boost = getEffectivePressure(state, playerIdx, index);
+          slot.atkMod = Number(slot.atkMod || 0) + boost;
+          slot.tempAtkMod = Number(slot.tempAtkMod || 0) + boost;
           slot._destroyAtEndTurn = true;
           count += 1;
         }
         addLog(state, `Effect Script: Phoenix Soul doubled the Pressure of ${count} FIRE Catalyst(s) until End Phase, then they will be destroyed.`);
       }
     } else addLog(state, 'Effect Script: Phoenix Soul had no chosen mode.');
-  } else if (name === 'dr zoom') {
-    drawCard(state, playerIdx);
-    addLog(state, 'Effect Script: Dr Zoom provided a simple draw support effect for ANM testing coverage.');
-  } else if (name === 'stro donari - the great') {
-    applyDrawDiscardHooks(state, playerIdx, 1, 'chi gain');
-    p.chi += 400;
-    addLog(state, 'Effect Script: Stro Donari - The Great granted 400 Chi for ANM testing coverage.');
-  } else if (name === 'blazeing inferno') {
-    if (!isFieldTrickActive(p.fieldTrick) || !/volcano/i.test(getCard(p.fieldTrick.cardId)?.name || '')) addLog(state, 'Effect Script: Blazeing Inferno needs Volcano to be face-up on the field.');
-    else {
-      p.blazeingInferno = 1;
-      addLog(state, 'Effect Script: Blazeing Inferno is active while Volcano remains face-up.');
+  } else if (card.id === 'anm-024-blazeinginferno') {
+    addLog(state, 'Blazing Inferno is active while Volcano remains face-up.');
+  } else if (card.id === 'anm-026-infernotakeover') {
+    const problem = getAnmTrickActivationError(state, playerIdx, card, manual);
+    if (problem) { addLog(state, problem); return; }
+    p.chi -= 1000;
+    const opponent = state.players[1-playerIdx];
+    for (const from of getInfernoTakeoverTargets(state, playerIdx)) {
+      const slot = opponent.catalysts[from];
+      opponent.catalysts[from] = null;
+      slot.owner = getCatalystOwner(slot, 1-playerIdx);
+      slot._temporaryControl = true;
+      slot._temporaryReturnToPlayer = 1-playerIdx;
+      slot._temporaryReturnZone = from;
+      p.catalysts[getFirstEmptyCatalystZone(state,playerIdx)] = slot;
     }
-  } else if (name === 'inferno takeover') {
-    if (p.chi < 1000) addLog(state, 'Effect Script: Inferno Takeover needs 1000 Chi.');
-    else {
-      p.chi -= 1000;
-      const opp = state.players[1 - playerIdx];
-      let stolen = 0;
-      for (let z = 0; z < 5; z++) {
-        const slot = opp.catalysts[z];
-        const empty = getFirstEmptyCatalystZone(state, playerIdx);
-        if (!slot || empty < 0) continue;
-        const c = getCard(slot.cardId);
-        if (!c || !slotHasAlignment(slot, c, 'Fire', state)) continue;
-        opp.catalysts[z] = null;
-        p.catalysts[empty] = { cardId: slot.cardId, owner: getCatalystOwner(slot, 1 - playerIdx), position: slot.position || 'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false, _temporaryControl:true, _temporaryReturnToPlayer:1 - playerIdx };
-        stolen += 1;
-      }
-      addLog(state, `Effect Script: Inferno Takeover took control of ${stolen} FIRE Catalyst(s) until End Phase.`);
-    }
+    addLog(state, 'Inferno Takeover took control of the opposing face-up FIRE Catalysts until the End Phase.');
 
   // ─── TG1 PALM / CONCEALED HANDLERS ───
   } else if (name === 'saving rem') {
@@ -4142,6 +3995,7 @@ function activateCatalystEffect(state, playerIdx, zoneIdx, effectTag, manual) {
   const p = state.players[playerIdx];
   const slot = p.catalysts[zoneIdx];
   if (!slot) return { ok:false, msg:'No Catalyst in that zone.' };
+  if (areCatalystEffectsLocked(state, slot)) return {ok:false, msg:'This Catalyst cannot activate effects yet.'};
   const card = getCard(slot.cardId);
   if (!card) return { ok:false, msg:'Unknown card.' };
   const name = canonicalScriptName(card.name || '');
@@ -4664,18 +4518,24 @@ function runConcealedResolutionScript(state, link) {
     const burn = count * 500;
     applyChiDamage(state, state.players[atkPlayer], burn);
     addLog(state, `Effect Script: Dragon Fortress reduced the attacker by 700 Pressure and dealt ${burn} Chi damage.`);
-  } else if (name === 'the chosen one') {
-    const p = state.players[link.player];
-    if (p.chi < 1500) addLog(state, 'Effect Script: The Chosen One could not pay 1500 Chi.');
-    else if (p.hand.length > 0 || p.catalysts.some(Boolean)) addLog(state, 'Effect Script: The Chosen One needs no cards in hand and no Catalysts on your field.');
-    else {
-      p.chi -= 1500;
-      const res = specialSummonFromDeckByPredicate(state, link.player, c => c.cardType === 'Catalyst' && !/can only be special spawned|can only be spawned by/i.test(String(c.desc || '')), 'The Chosen One');
-      if (res.ok) {
-        if (typeof link.zoneIdx === 'number' && p.tricks[link.zoneIdx]) p.tricks[link.zoneIdx]._chosenOneLinkedCardId = p.catalysts[res.zoneIdx]?.cardId;
-        addLog(state, `Effect Script: The Chosen One paid 1500 Chi and Special Spawned ${getCard(p.catalysts[res.zoneIdx]?.cardId)?.name || 'a Catalyst'} from the Deck.`);
-      } else addLog(state, `Effect Script: The Chosen One had no valid target. (${res.msg})`);
+  } else if (card.id === 'anm-023-thechosenone') {
+    const player = state.players[link.player];
+    const trick = player.tricks[link.zoneIdx];
+    if (trick?.cardId !== card.id) return;
+    const id = link.manual?.choiceCardId;
+    const index = player.deck.indexOf(id);
+    const target = getCard(id);
+    if (index < 0 || !matchesAnmDeckSearch(state,link.player,'chosenOne',target) ||
+        getFirstEmptyCatalystZone(state,link.player) < 0) {
+      player.tricks[link.zoneIdx] = null;
+      player.void.push(link.cardId);
+      addLog(state,'The Chosen One resolved without a legal Special Spawn.');
+      return;
     }
+    const linkId = state._chosenOneSequence = (state._chosenOneSequence || 0) + 1;
+    trick.chosenOneLink = linkId;
+    specialSummonFromPile(state,link.player,player.deck,index,'The Chosen One',{_chosenOneLink:linkId});
+    player.deck = shuffle(player.deck);
   } else if (name === 'ambush' && attacker) {
     runOnSelfDestroyed(state, atkPlayer, attacker.cardId, { reason:'Ambush' });
     state.players[atkPlayer].catalysts[atkZone] = null;
@@ -4930,12 +4790,14 @@ function isFieldClearForDirectAttack(state, defenderPlayer) {
 function getLegalAttackTargets(state, attackerPlayer, attackerZone) {
   const defPlayer = 1 - attackerPlayer;
   const def = state.players[defPlayer];
+  const attacker = state.players[attackerPlayer].catalysts[attackerZone];
+  if (!attacker || attacker.faceDown || attacker.cannotAttackThisTurn || isUltimatePriceAttackLocked(state,attacker) || !canAttackFromPosition(attacker)) return [];
   const targets = [];
   def.catalysts.forEach((c, idx) => {
     if (c && !hasAttackProtection(def, c)) targets.push(idx);
   });
   const atkSlot = state.players[attackerPlayer].catalysts[attackerZone];
-  if ((targets.length === 0 && isFieldClearForDirectAttack(state, defPlayer)) || (atkSlot && atkSlot._canAttackDirectly)) targets.push(-1);
+  if ((targets.length === 0 && isFieldClearForDirectAttack(state, defPlayer)) || catalystCanAttackDirectly(state, attackerPlayer, atkSlot)) targets.push(-1);
   return targets;
 }
 
@@ -4945,7 +4807,7 @@ function setLastBattleResult(state, data) {
 
 // ── PHASE SYSTEM ──
 function advancePhase(state) {
-  if (state.gameOver || state.waitingForResponse || state.pendingDiscard) return {ok:false,msg:'Resolve the pending action before advancing.'};
+  if (state.gameOver || state.waitingForResponse || state.pendingDiscard || getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending action before advancing.'};
   if (state.phaseName === 'draw' && !state.players[state.activePlayer]._drawPhaseResolved) return {ok:false,msg:'Draw or skip the empty Deck before continuing.'};
   const prevPhase = PHASE_NAMES[state.phase] || 'unknown';
   state.phase++;
@@ -5030,7 +4892,6 @@ function executePhaseAuto(state) {
     case 'action':
       addLog(state, `Phase 4: Action Phase — your main play window.`);
       pState.normalSummonUsed = false;
-      pState.fusionEnabled = fieldTrickProvidesFusion(pState.fieldTrick);
       // Wait for player input
       return; // Don't auto-advance
 
@@ -5064,6 +4925,7 @@ function executePhaseAuto(state) {
 }
 
 function finalizeTurnSwitch(state) {
+  resolveHyottokoBurns(state);
   // Clear per-turn skip flag so it doesn't leak between turns.
   state._p1BattleSkipPending = false;
   const p = state.activePlayer;
@@ -5074,24 +4936,31 @@ function finalizeTurnSwitch(state) {
     const slot = pState.catalysts[z];
     if (!slot) continue;
     if (slot._destroyAtEndTurn) {
-      const dyingId = slot.cardId;
-      runOnSelfDestroyed(state, p, dyingId, { reason:'end phase' });
-      pState.catalysts[z] = null;
-      pState.void.push(dyingId);
-      addLog(state, `Effect Script: ${getCard(dyingId)?.name || 'A Catalyst'} was destroyed at End Phase.`);
+      destroyCatalystByEffect(state, p, z, 'End Phase');
       continue;
     }
     if (slot._stolenByLeGat0 || slot._temporaryControl) {
       const returnTo = slot._stolenByLeGat0 ? slot._stolenFromPlayer : slot._temporaryReturnToPlayer;
       const returnCard = getCard(slot.cardId);
       pState.catalysts[z] = null;
-      const returnZone = getFirstEmptyCatalystZone(state, returnTo);
+      const originalZone = slot._temporaryReturnZone;
+      const returnZone = state.players[returnTo].catalysts[originalZone] === null ? originalZone : getFirstEmptyCatalystZone(state, returnTo);
       if (returnZone >= 0) {
-        state.players[returnTo].catalysts[returnZone] = {
-          cardId: slot.cardId, owner: getCatalystOwner(slot, p), position: 'atk', faceDown: false,
-          attackedThisTurn: false, atkMod: 0, cpMod: 0,
-          extraAttackThisTurn: 0, cannotAttackThisTurn: false
-        };
+        slot.owner = getCatalystOwner(slot,p);
+        if (originalZone === undefined) {
+          slot.position = 'atk';
+          slot.atkMod = 0;
+          slot.cpMod = 0;
+        }
+        slot.attackedThisTurn = false;
+        slot.extraAttackThisTurn = 0;
+        slot.cannotAttackThisTurn = false;
+        if (slot.tempAtkMod) { slot.atkMod -= slot.tempAtkMod; slot.tempAtkMod = 0; }
+        delete slot._temporaryControl;
+        delete slot._temporaryReturnToPlayer;
+        delete slot._temporaryReturnZone;
+        delete slot._stolenByLeGat0;
+        state.players[returnTo].catalysts[returnZone] = slot;
         addLog(state, `Effect Script: ${returnCard?.name || 'Stolen Catalyst'} returned to P${returnTo+1}'s field (C${returnZone+1}).`);
       } else {
         const owner = getCatalystOwner(slot, p);
@@ -5103,7 +4972,11 @@ function finalizeTurnSwitch(state) {
 
   pState.summonedThisTurn = new Set();
   pState.posChanged = new Set();
-  pState.specialSummonCount = 0;
+  for (const player of state.players) {
+    player.specialSummonCount = 0;
+    player._fusionZoneUsed = false;
+    player.fusionEnabled = false;
+  }
   state.players.forEach(pl => { pl.preventBattleDamage = false; pl.spellNegator = false; });
   pState.hasAttackedThisTurn = false;
   pState.catalysts.forEach(c => { if (c) { c.attackedThisTurn = false; c.cannotAttackThisTurn = false; c._doubleAttackUsed = false; c._attackedDefenders = {}; c._captainAmericaNoDirectThisTurn = false; c._negateConcealedAvailable = /captain's resolve fusion|hogyoku ascension fusion|momo & okarun fusion|gabimaru & sagiri fusion/i.test(getCard(c.cardId)?.name || '') || !!c._negateConcealedAvailable; c._negateCatalystAbilityAvailable = /giver overlord fusion/i.test(getCard(c.cardId)?.name || '') || !!c._negateCatalystAbilityAvailable; if (c.tempAtkMod) { c.atkMod = Math.max(0, Number(c.atkMod||0) - Number(c.tempAtkMod||0)); c.tempAtkMod = 0; } } });
@@ -5115,8 +4988,7 @@ function finalizeTurnSwitch(state) {
 
   // Reset per-turn effect usage tracking for BOTH players
   resetEffectsUsed(state);
-  // Clean up any effects copied by Ace The Great
-  cleanupAceCopiedEffects();
+  for (const player of state.players) for (const slot of player.catalysts) if (slot?.copiedEffect) delete slot.copiedEffect;
 
   checkWinConditions(state);
   if (checkNoProgressDraw(state) || state.gameOver) return;
@@ -5182,6 +5054,7 @@ function canNormalSummon(state, playerIdx) {
 
 function normalSummon(state, playerIdx, handIdx, zoneIdx, position, tributeZones) {
   if (state.gameOver || state.waitingForResponse || state.pendingDiscard || !canNormalSummon(state, playerIdx)) return { ok:false, msg:'Normal Spawn is only legal during your Action Phase with no pending response.' };
+  if (getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending effect before Spawning.'};
   const p = state.players[playerIdx];
   const cardId = p.hand[handIdx];
   const card = getCard(cardId);
@@ -5194,7 +5067,8 @@ function normalSummon(state, playerIdx, handIdx, zoneIdx, position, tributeZones
   // Spawn restrictions — cards that cannot be Normal Spawned
   if (/vash.*the stampede/i.test(card.name || '')) return { ok: false, msg: 'Vash - The Stampede cannot be Normal Spawned. It must be Special Spawned by offering a "Vash" equipped with "Knives Manipulation".' };
   if (/megastarky/i.test(card.name || '') && !p.catalysts.some(s => s && cardNameHas(getCard(s.cardId), 'starky'))) return { ok: false, msg: 'MegaStarky can only be spawned by tributing Starky.' };
-  const isNolan = /nolan-the-great/i.test(card.name || '');
+  if (card.id === 'anm-001-serpent') return {ok:false,msg:'Serpent must use its Void Special Spawn procedure.'};
+  const isNolan = card.id === 'anm-003-nolanthegreat';
   const requiredTributes = isNolan ? 0 : (level >= 7 ? 2 : level >= 5 ? 1 : 0);
   const occupiedZones = p.catalysts.map((c, i) => c !== null ? i : -1).filter(i => i >= 0 && i !== zoneIdx);
   if (!isNolan && occupiedZones.length < requiredTributes) {
@@ -5250,8 +5124,9 @@ function normalSummon(state, playerIdx, handIdx, zoneIdx, position, tributeZones
   }
 
   reconcileAttachedPalmTricks(state);
+  recordActionPhaseAction(state, playerIdx);
   p.hand.splice(handIdx, 1);
-  p.catalysts[zoneIdx] = { cardId, position: position || 'atk', faceDown: false, attackedThisTurn: false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
+  p.catalysts[zoneIdx] = {cardId,position:position || 'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:isNolan};
   p.normalSummonUsed = true;
   p.summonedThisTurn.add(zoneIdx);
 
@@ -5263,11 +5138,13 @@ function normalSummon(state, playerIdx, handIdx, zoneIdx, position, tributeZones
 }
 
 function setCatalyst(state, playerIdx, handIdx, zoneIdx) {
+  if (getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending effect first.'};
   if (state.gameOver || state.waitingForResponse || state.pendingDiscard || !canNormalSummon(state,playerIdx)) return {ok:false,msg:'Set a Catalyst during your Action Phase using your Normal Spawn.'};
   const player = state.players[playerIdx];
   const cardId = player.hand[handIdx], card = getCard(cardId);
   if (!card || card.cardType !== 'Catalyst' || card.level < 1 || card.level > 4 || /cannot be normal spawned|can only be special spawned|can only be spawned/i.test(card.desc || '')) return {ok:false,msg:'Only a Catalyst requiring no Tribute may be Set.'};
   if (![0,1,2,3,4].includes(zoneIdx) || player.catalysts[zoneIdx] !== null) return {ok:false,msg:'Choose an empty Catalyst Zone.'};
+  recordActionPhaseAction(state,playerIdx);
   player.hand.splice(handIdx,1);
   player.catalysts[zoneIdx] = {cardId,position:'def',faceDown:true,attackedThisTurn:false};
   player.normalSummonUsed = true;
@@ -5278,6 +5155,7 @@ function setCatalyst(state, playerIdx, handIdx, zoneIdx) {
 
 function setTrick(state, playerIdx, handIdx, zoneIdx) {
   if (state.gameOver || state.phaseName !== 'action' || state.activePlayer !== playerIdx || state.waitingForResponse || state.pendingDiscard) return { ok:false, msg:'Set Tricks during your Action Phase with no pending response.' };
+  if (getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending effect before setting a Trick.'};
   const p = state.players[playerIdx];
   const cardId = p.hand[handIdx];
   const card = getCard(cardId);
@@ -5293,8 +5171,10 @@ function setTrick(state, playerIdx, handIdx, zoneIdx) {
       p.void.push(p.fieldTrick.cardId);
       addLog(state, `Previous Field Trick was destroyed.`);
     }
+    recordActionPhaseAction(state, playerIdx);
     p.hand.splice(handIdx, 1);
     p.fieldTrick = { cardId, faceDown: true, setTurn: state.turn };
+    reconcileAttachedPalmTricks(state);
     addLog(state, `P${playerIdx+1} set a Field Trick face-down in the Field Trick location.`);
     return { ok: true };
   }
@@ -5302,8 +5182,9 @@ function setTrick(state, playerIdx, handIdx, zoneIdx) {
   if (![1,2,3].includes(zoneIdx)) return { ok:false, msg:'Tricks occupy the three central Trick Zones. Outer zones are Libra Zones.' };
   if (p.tricks[zoneIdx] !== null) return { ok: false, msg: 'Trick zone occupied.' };
 
+  recordActionPhaseAction(state, playerIdx);
   p.hand.splice(handIdx, 1);
-  p.tricks[zoneIdx] = { cardId, faceDown: true, setTurn: state.turn };
+  p.tricks[zoneIdx] = { cardId, faceDown:true, setTurn:state.turn, setPlayerTurn:getPlayerTurnNumber(state) };
   addLog(state, `P${playerIdx+1} set a card face-down.`);
   return { ok: true };
 }
@@ -5358,6 +5239,7 @@ function registerSpecialSummon(state, playerIdx, label, zone) {
   // Placement resolves before Shotgun; on-Spawn scripts and new actions follow it.
   const p = state.players[playerIdx];
   p.specialSummonCount += 1;
+  recordDuelCue(state, 'specialSpawn', playerIdx, {amount:p.specialSummonCount});
   if (Number.isInteger(zone)) recordDuelCue(state, 'spawn', playerIdx, {zone});
   addLog(state, `Special Spawn resolved: P${playerIdx+1}${label ? ' — ' + label : ''}.`);
   const oppIdx = 1 - playerIdx;
@@ -5373,25 +5255,292 @@ function registerSpecialSummon(state, playerIdx, label, zone) {
   }
 }
 
-function specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel) {
+function isSpawnActionAvailable(state, playerIdx) {
+  return !state.gameOver && !state.waitingForResponse && !state.pendingDiscard && getAnmChoiceSeat(state) === null &&
+    state.phaseName === 'action' && state.activePlayer === playerIdx;
+}
+
+function isUltimatePriceAttackLocked(state, slot) {
+  return Number.isInteger(slot?._anmLockUntilPlayerTurn) && getPlayerTurnNumber(state) < slot._anmLockUntilPlayerTurn;
+}
+
+function areCatalystEffectsLocked(state, slot) {
+  return isUltimatePriceAttackLocked(state,slot) || Boolean(slot?._cannotActivateEffectsUntilTurn && state.turn <= slot._cannotActivateEffectsUntilTurn);
+}
+
+function hasFaceUpVolcano(state) {
+  return state.players.some(p => isFieldTrickActive(p.fieldTrick) && canonicalScriptName(getCard(p.fieldTrick.cardId)?.name) === 'volcano');
+}
+
+function hasActiveBlazingInferno(state) {
+  return hasFaceUpVolcano(state) && state.players.some(p => p.tricks.some(slot => slot?.cardId === 'anm-024-blazeinginferno' && !slot.faceDown));
+}
+
+function isAnmContinuousPalm(card) {
+  return ['anm-002-ultimateprice', 'anm-001-toolbox', 'anm-024-blazeinginferno'].includes(card.id);
+}
+
+function getInfernoTakeoverTargets(state, playerIdx) {
+  return state.players[1-playerIdx].catalysts.flatMap((slot,zone) => slot && !slot.faceDown && !slot._cannotChangeControl &&
+    slotHasAlignment(slot, getCard(slot.cardId), 'Fire', state) ? [zone] : []);
+}
+
+function recordActionPhaseAction(state, playerIdx) {
+  if (state.phaseName === 'action' && state.activePlayer === playerIdx) state._actionStartedTurn = getPlayerTurnNumber(state);
+}
+
+function getAnmTrickActivationError(state, playerIdx, card, manual, checkTiming = false) {
   const p = state.players[playerIdx];
+  if (card.id === 'anm-026-infernotakeover') {
+    const targetCount = getInfernoTakeoverTargets(state, playerIdx).length;
+    if (p.chi < 1000) return 'Inferno Takeover needs 1000 Chi.';
+    if (!targetCount || p.catalysts.filter(slot => !slot).length < targetCount) return 'Inferno Takeover needs a zone for every eligible FIRE Catalyst.';
+  }
+  if (card.id === 'anm-014-zerodegrees' && checkTiming && state._actionStartedTurn === getPlayerTurnNumber(state)) {
+    return 'Activate Zero Degrees before any other Action Phase action.';
+  }
+  if (card.id === 'anm-024-blazeinginferno' && !hasFaceUpVolcano(state)) return 'Blazing Inferno needs a face-up Volcano.';
+  if (card.id === 'anm-003-aoshiscommands' && !state.players.every(player => player.catalysts.some(Boolean))) {
+    return "Aoshi's Commands needs a Catalyst on each side.";
+  }
+  if (card.id === 'anm-013-amakakuroryonoherimeki') {
+    const hasHimura = state.players.some(player => player.catalysts.some(slot => slot && !slot.faceDown && cardNameHas(getCard(slot.cardId),'Himura')));
+    if (!hasHimura) return 'Amakakuro Ryo No Herimeki requires a face-up Himura on the field.';
+    if (p.chi < 2000) return 'Amakakuro Ryo No Herimeki needs 2000 Chi.';
+    if (!state.players[1-playerIdx].catalysts.some(Boolean)) return 'Your opponent has no Catalysts to destroy.';
+  }
+  if (card.id === 'anm-011-kauroscry' && !p.deck.some(id => matchesAnmDeckSearch(state,playerIdx,'kauro',getCard(id)))) {
+    return "Kauro's Cry needs a Himura in your Main Deck.";
+  }
+  if (card.id === 'anm-003-phoenixsoul') {
+    if (!['revive','double'].includes(manual?.mode)) return 'Choose a mode for Phoenix Soul.';
+    if (manual.mode === 'double') {
+      if (p.chi < 2000) return 'Phoenix Soul needs 2000 Chi to double Pressure.';
+      if (!p.catalysts.some(slot=>slot && !slot.faceDown && slotHasAlignment(slot,getCard(slot.cardId),'Fire',state))) {
+        return 'Phoenix Soul needs a face-up FIRE Catalyst you control.';
+      }
+    }
+  }
+  const isPrice = card.id === 'anm-002-ultimateprice';
+  const isRevive = card.id === 'anm-003-phoenixsoul' && manual?.mode === 'revive';
+  const tokenId = card.id === 'anm-003-keepitmoving' ? '__buck_token_1000__' :
+    card.id === 'anm-005-lightningstrike' ? '__buck_token_1500__' : null;
+  if (tokenId) {
+    const error = getSpecialSpawnError(state, playerIdx, getCard(tokenId));
+    if (error) return error;
+    if (p.catalysts.filter(slot => !slot).length < 3) return 'This Trick needs three empty Catalyst Zones.';
+    return null;
+  }
+  if (!isPrice && !isRevive) return null;
+  const cost = isPrice ? 2500 : 1000;
+  if (p.chi < cost) return `${card.name} needs ${cost} Chi.`;
+  if (getFirstEmptyCatalystZone(state,playerIdx) < 0) return 'No empty Catalyst Zone.';
+  if (isPrice && manual?.deckIdx === undefined) {
+    return getAnmDeckChoices(state,playerIdx,'ultimatePrice').length ? null : 'No legal Catalyst can be Special Spawned from your Deck.';
+  }
+  const index = isPrice ? manual?.deckIdx : manual?.voidIdx;
+  const target = index == null ? null : getCard((isPrice ? p.deck : p.void)[Number(index)]);
+  if (target?.cardType !== 'Catalyst' ||
+      (isPrice ? Number(target.cp || 0) > 2000 : !cardHasAlignment(target, 'Fire'))) {
+    return `Choose a legal ${isPrice ? 'Deck' : 'Void'} Catalyst for ${card.name}.`;
+  }
+  return getSpecialSpawnError(state, playerIdx, target);
+}
+
+const ANM_EFFECT_TITLES = {
+  aoshi:"Aoshi's Commands", aearth:'Aearth', kauro:"Kauro's Cry",
+  ultimatePrice:'Ultimate Price', chosenOne:'The Chosen One', road:'Road To Greatness'
+};
+
+function matchesAnmDeckSearch(state, seat, kind, card) {
+  if (!card) return false;
+  if (kind === 'kauro') return cardNameHas(card,'Himura');
+  if (kind === 'aearth') return card.cardType === 'Palm Trick';
+  if (card.cardType !== 'Catalyst') return false;
+  if (kind === 'road') return /\bthe great\b/.test(normalizeNameToken(card.name));
+  if (getSpecialSpawnError(state,seat,card)) return false;
+  if (kind === 'ultimatePrice') return Number(card.cp || 0) <= 2000;
+  if (kind === 'chosenOne') return !/can only be (?:normal |special )?(?:spawned|summoned)|cannot be (?:normal |special )?(?:spawned|summoned)/i.test(card.desc || '');
+  return false;
+}
+
+function getAnmDeckChoices(state, seat, kind) {
+  const ids = new Set(state.players[seat].deck);
+  return [...ids].flatMap(id => {
+    const card = getCard(id);
+    return matchesAnmDeckSearch(state,seat,kind,card) ? [{value:id,label:card.name}] : [];
+  }).sort((a,b) => a.label.localeCompare(b.label) || a.value.localeCompare(b.value));
+}
+
+function getChosenOneOptions(state, seat, zone) {
+  if (!state.waitingForResponse || state.currentResponder !== seat ||
+      !getRespondableTricks(state,seat).some(option=>option.zone===zone && option.cardId==='anm-023-thechosenone')) return null;
+  return getAnmDeckChoices(state,seat,'chosenOne');
+}
+
+function getChosenOneError(state, seat) {
+  const player = state.players[seat];
+  if (player.chi < 1500) return 'The Chosen One needs 1500 Chi.';
+  if (player.hand.some(id => getCard(id)?.cardType === 'Catalyst') || player.catalysts.some(Boolean)) {
+    return 'The Chosen One requires an empty Catalyst field and no Catalysts in hand.';
+  }
+  if (!getAnmDeckChoices(state,seat,'chosenOne').length) return 'The Chosen One cannot Special Spawn a Catalyst.';
+  return null;
+}
+
+function getAnmPalmOptions(state, seat, card) {
+  if (typeof card === 'string') card = getCard(card);
+  if (getEquipPalmSpec(card)) return {kind:'equip', seat:getEquipTargetSeat(seat,card), zones:getEquipPalmTargets(state,seat,card)};
+  if (card?.id === 'anm-003-phoenixsoul') {
+    const revive = state.players[seat].void.flatMap((_,index) =>
+      getAnmTrickActivationError(state,seat,card,{mode:'revive',voidIdx:index}) ? [] : [index]);
+    return {kind:'phoenix', revive, double:!getAnmTrickActivationError(state,seat,card,{mode:'double'})};
+  }
+  return null;
+}
+
+function getAnmActionOptions(state,seat) {
+  const player = state.players[seat];
+  const field = player.fieldTrick;
+  return {
+    toolbox:state.phaseName === 'ignition' && player.chi >= 1000 && isToolboxActive(state,seat) &&
+      !isEffectUsed(state,seat,'anm-001-toolbox','toolboxAuto') ? player.hand.flatMap((id,index) => {
+        const card = getCard(id);
+        return card?.cardType === 'Palm Trick' && /equip/i.test(card.sub || '') ? [index] : [];
+      }) : [],
+    road:field?.cardId === 'anm-002-roadtogreatness' && !field.faceDown && field.counters >= 2 ? {
+      deck:getAnmDeckChoices(state,seat,'road').length > 0,
+      void:player.void.flatMap((id,index)=>matchesAnmDeckSearch(state,seat,'road',getCard(id)) ? [index] : [])
+    } : null,
+    ace:player.chi >= 1500 && player.catalysts.some(slot => slot?.cardId === 'anm-000-acethegreat' && !slot.faceDown &&
+      !areCatalystEffectsLocked(state,slot) && slot.copiedEffect?.turn !== getPlayerTurnNumber(state)),
+    serpent:player.hand.indexOf('anm-001-serpent'),
+    ultimate:player.tricks.flatMap((slot,zone)=>slot?.cardId === 'anm-002-ultimateprice' && !slot.faceDown &&
+      !getAnmTrickActivationError(state,seat,getCard(slot.cardId)) ? [zone] : [])
+  };
+}
+
+function activateUltimatePrice(state,seat,zone) {
+  if (!isSpawnActionAvailable(state,seat)) return {ok:false,msg:'Use Ultimate Price during your Action Phase.'};
+  const slot = state.players[seat].tricks[zone];
+  if (slot?.cardId !== 'anm-002-ultimateprice' || slot.faceDown) return {ok:false,msg:'Choose a face-up Ultimate Price.'};
+  if (isZeroDegreesLockActive(state)) return {ok:false,msg:'Zero Degrees blocks Palm Tricks this turn.'};
+  const problem = getAnmTrickActivationError(state,seat,getCard(slot.cardId));
+  if (problem) return {ok:false,msg:problem};
+  return beginResponseWindow(state,{type:'anmUltimate',playerIdx:seat,zone,cardId:slot.cardId},
+    {player:seat,cardId:slot.cardId,source:'palm',effectType:'generic',isCounter:false});
+}
+
+function getAnmChoiceSeat(state) {
+  return state.gameOver || state.waitingForResponse ? null : state.pendingAnm?.[0]?.seat ?? null;
+}
+
+function queueAnmChoice(state, entry) {
+  if (!state.gameOver) (state.pendingAnm ??= []).push(entry);
+}
+
+function getAnmChoice(state, seat) {
+  if (getAnmChoiceSeat(state) !== seat) return null;
+  const entry = state.pendingAnm[0];
+  const player = state.players[seat];
+  const title = ANM_EFFECT_TITLES[entry.kind];
+  let options;
+  if (entry.kind === 'aoshi') {
+    options = player.catalysts.flatMap((slot,zone) => slot ? [{value:zone,label:`C${zone+1} · ${getCard(slot.cardId)?.name || 'Catalyst'}`}] : []);
+  } else options = getAnmDeckChoices(state,seat,entry.kind);
+  return {
+    title, prompt: entry.kind === 'aoshi' ? 'Choose one Catalyst you control to destroy.' : 'Choose an eligible card from your Main Deck.',
+    options:options.length ? options : [{value:null,label:'Continue'}]
+  };
+}
+
+function resolveAnmDeckSearch(state, entry, cardId) {
+  const {seat,kind} = entry;
+  const player = state.players[seat];
+  const index = player.deck.indexOf(cardId);
   const card = getCard(cardId);
-  const summonBlock = getSummonRestriction(state, playerIdx, card);
-  if (summonBlock) return { ok:false, msg:summonBlock };
-  if (p.specialSummonCount >= MAX_SPECIAL_SUMMONS) return { ok: false, msg: `Maximum of ${MAX_SPECIAL_SUMMONS} Special Spawns reached this turn.` };
-  if (p.catalysts[zoneIdx] !== null) return { ok: false, msg: 'Chosen Catalyst Zone is occupied.' };
+  if (index < 0 || !matchesAnmDeckSearch(state,seat,kind,card)) return;
+  if (kind === 'ultimatePrice') {
+    const zone = getFirstEmptyCatalystZone(state,seat);
+    if (zone < 0 || player.chi < 2500) return;
+    player.chi -= 2500;
+    player.deck.splice(index,1);
+    player.deck = shuffle(player.deck);
+    specialSummonToZone(state,seat,cardId,zone,ANM_EFFECT_TITLES[kind],
+      {cannotAttackThisTurn:true,_anmLockUntilPlayerTurn:getPlayerTurnNumber(state)+3});
+    return;
+  }
+  if (kind === 'road') {
+    if (Number(player.fieldTrick?.counters || 0) < 2 || player.fieldTrick.faceDown || player.fieldTrick.cardId !== 'anm-002-roadtogreatness') return;
+    player.fieldTrick.counters -= 2;
+  }
+  player.deck.splice(index,1);
+  player.deck = shuffle(player.deck);
+  player.hand.push(cardId);
+  addLog(state, `${ANM_EFFECT_TITLES[kind]} added ${card.name} from the Deck to P${seat+1}'s hand.`);
+}
+
+function resolveAnmChoice(state, seat, value) {
+  const choice = getAnmChoice(state,seat);
+  if (!choice?.options.some(option=>option.value === value)) return {ok:false,msg:'Choose one of the current effect options.'};
+  const entry = state.pendingAnm.shift();
+  if (value === null) return {ok:true};
+  if (entry.kind !== 'aoshi') resolveAnmDeckSearch(state,entry,value);
+  else if (entry.first === undefined) state.pendingAnm.unshift({...entry,seat:1-seat,first:value});
+  else {
+    const hooks = [];
+    destroyCatalystByEffect(state,1-seat,entry.first,choice.title,hooks);
+    destroyCatalystByEffect(state,seat,value,choice.title,hooks);
+    for (const hook of hooks) hook();
+  }
+  checkWinConditions(state);
+  checkNoProgressDraw(state);
+  return {ok:true};
+}
+
+function getSpecialSpawnError(state, playerIdx, card, procedure) {
+  if (!card || state.gameOver) return 'Choose a valid Catalyst in an active duel.';
+  if (card.id === 'anm-003-nolanthegreat') return 'Nolan-The-Great must be offered Catalysts totaling at least eight Levels.';
+  if (card.id === 'anm-001-serpent' && procedure !== 'serpent') return 'Serpent requires two EARTH and two WIND Catalysts from your Void.';
+  if (state.players[playerIdx].specialSummonCount >= MAX_SPECIAL_SUMMONS) {
+    return `Maximum of ${MAX_SPECIAL_SUMMONS} Special Spawns reached this turn.`;
+  }
+  return getSummonRestriction(state, playerIdx, card);
+}
+
+function resolveSpecialSpawnGroup(state, playerIdx, placements, sourceLabel) {
+  const player = state.players[playerIdx];
   reconcileAttachedPalmTricks(state);
-  p.catalysts[zoneIdx] = { cardId, position: 'atk', faceDown: false, attackedThisTurn: false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
-  p.summonedThisTurn.add(zoneIdx);
-  const c = getCard(cardId);
-  addLog(state, `P${playerIdx+1} Special Spawned ${c ? c.name : 'a card'} to C${zoneIdx+1}${sourceLabel ? ' via ' + sourceLabel : ''}.`);
-  registerSpecialSummon(state, playerIdx, sourceLabel, zoneIdx);
-  runOnSummonScripts(state, playerIdx, zoneIdx, 'special');
+  const placed = placements.map(({zone, cardId, options}) => {
+    const slot = {cardId, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0,
+      extraAttackThisTurn:0, cannotAttackThisTurn:false, ...options};
+    player.catalysts[zone] = slot;
+    player.summonedThisTurn.add(zone);
+    addLog(state, `P${playerIdx + 1} Special Spawned ${getCard(cardId)?.name || slot.tokenName || 'a Catalyst'} to C${zone + 1}${sourceLabel ? ' via ' + sourceLabel : ''}.`);
+    return {zone, slot};
+  });
+  if (placed.length === 1) registerSpecialSummon(state, playerIdx, sourceLabel, placed[0].zone);
+  else {
+    for (const {zone} of placed) recordDuelCue(state, 'spawn', playerIdx, {zone});
+    registerSpecialSummon(state, playerIdx, sourceLabel);
+  }
+  for (const {zone, slot} of placed) {
+    if (state.gameOver) break;
+    if (player.catalysts[zone] === slot && !slot.isToken) runOnSummonScripts(state, playerIdx, zone, 'special');
+  }
   reconcileAttachedPalmTricks(state);
-  return { ok: true, zoneIdx, cardId };
+}
+
+function specialSummonToZone(state, playerIdx, cardId, zoneIdx, sourceLabel, slotOptions, procedure) {
+  const problem = getSpecialSpawnError(state, playerIdx, getCard(cardId), procedure);
+  if (problem) return {ok:false, msg:problem};
+  if (state.players[playerIdx].catalysts[zoneIdx] !== null) return {ok:false, msg:'Chosen Catalyst Zone is occupied.'};
+  resolveSpecialSpawnGroup(state, playerIdx, [{zone:zoneIdx, cardId, options:slotOptions}], sourceLabel);
+  return {ok:true, zoneIdx, cardId};
 }
 
 function placeLibraScale(state, playerIdx, handIdx, zoneIdx) {
+  if (!isSpawnActionAvailable(state,playerIdx)) return {ok:false,msg:'Place a Libra Scale during your Action Phase.'};
   const p = state.players[playerIdx];
   if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Libra scales can only be placed during your Action Phase.' };
   if (![0,4].includes(zoneIdx)) return { ok: false, msg: 'Libra scales must go in the outer Libra Zones.' };
@@ -5399,6 +5548,7 @@ function placeLibraScale(state, playerIdx, handIdx, zoneIdx) {
   const cardId = p.hand[handIdx];
   const card = getCard(cardId);
   if (!isNormalCatalystCard(card)) return { ok: false, msg: 'Only Normal Catalysts can be placed in Libra Zones.' };
+  recordActionPhaseAction(state, playerIdx);
   p.hand.splice(handIdx, 1);
   p.tricks[zoneIdx] = { cardId, faceDown: false, setTurn: state.turn, isLibra: true, scale: card.level || 0 };
   addLog(state, `P${playerIdx+1} placed ${card.name} in a Libra Zone as Scale ${card.level || 0}.`);
@@ -5413,11 +5563,22 @@ function getLibraScales(state, playerIdx) {
   return { left: left.level || 0, right: right.level || 0, min: Math.min(left.level || 0, right.level || 0), max: Math.max(left.level || 0, right.level || 0) };
 }
 
+function getEligibleLibraHandIndices(state, playerIdx) {
+  const scales = getLibraScales(state, playerIdx);
+  const player = state.players[playerIdx];
+  if (!scales || !isSpawnActionAvailable(state, playerIdx) || !player.catalysts.includes(null)) return [];
+  return player.hand.flatMap((id, index) => {
+    const card = getCard(id);
+    return card?.cardType === 'Catalyst' && card.level > scales.min && card.level < scales.max &&
+      !getSpecialSpawnError(state, playerIdx, card) ? [index] : [];
+  });
+}
+
 function libraSummon(state, playerIdx, handIdxs, zoneIdxs) {
   const scales = getLibraScales(state, playerIdx);
   const p = state.players[playerIdx];
   if (!scales) return { ok: false, msg: 'Both Libra Zones need valid scales first.' };
-  if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Libra Spawn can only happen in your Action Phase.' };
+  if (!isSpawnActionAvailable(state, playerIdx)) return {ok:false, msg:'Libra Spawn requires your Action Phase with no response pending.'};
   if (!Array.isArray(handIdxs) || !Array.isArray(zoneIdxs) || handIdxs.length === 0 || handIdxs.length !== zoneIdxs.length) return { ok: false, msg: 'Choose 1 to 5 Catalysts and matching zones.' };
   if (handIdxs.length > 5) return { ok: false, msg: 'Libra Spawn can Special Spawn up to 5 Catalysts.' };
   if (p.specialSummonCount >= MAX_SPECIAL_SUMMONS) return { ok: false, msg: `Maximum of ${MAX_SPECIAL_SUMMONS} Special Spawns reached this turn.` };
@@ -5427,21 +5588,15 @@ function libraSummon(state, playerIdx, handIdxs, zoneIdxs) {
   const chosen = handIdxs.map((h, i) => ({ h, z: zoneIdxs[i], id: p.hand[h], card: getCard(p.hand[h]) }));
   for (const entry of chosen) {
     if (!entry.card || entry.card.cardType !== 'Catalyst') return { ok: false, msg: 'Libra Spawn only Special Spawns Catalysts.' };
+    const error = getSpecialSpawnError(state, playerIdx, entry.card);
+    if (error) return {ok:false, msg:error};
     const lv = entry.card.level || 0;
     if (!(lv > scales.min && lv < scales.max)) return { ok: false, msg: `${entry.card.name} is not strictly between your Libra Scales.` };
     if (p.catalysts[entry.z] !== null) return { ok: false, msg: `Catalyst Zone C${entry.z+1} is occupied.` };
   }
-  for (const entry of chosen.sort((a,b)=>b.h-a.h)) { p.hand.splice(entry.h, 1); }
-  for (const entry of chosen) {
-    p.catalysts[entry.z] = { cardId: entry.id, position: 'atk', faceDown: false, attackedThisTurn: false };
-    p.summonedThisTurn.add(entry.z);
-    recordDuelCue(state, 'spawn', playerIdx, {zone:entry.z});
-    addLog(state, `Libra Spawn: ${entry.card.name} entered C${entry.z+1}.`);
-  }
-  registerSpecialSummon(state, playerIdx, 'Libra Spawn');
-  for (const entry of chosen) {
-    if (entry.card.practiceNote) forgePracticeRuntime().onSpawn(state, playerIdx, entry.z, 'special');
-  }
+  recordActionPhaseAction(state, playerIdx);
+  for (const {h} of chosen.slice().sort((a,b)=>b.h-a.h)) p.hand.splice(h, 1);
+  resolveSpecialSpawnGroup(state, playerIdx, chosen.map(({z,id}) => ({zone:z,cardId:id})), 'Libra Spawn');
   return { ok: true };
 }
 
@@ -5450,6 +5605,10 @@ function getEquipPalmSpec(card) {
   if (card?.cardType !== 'Palm Trick' || !/\bequip\b/i.test(card.sub || '')) return null;
   const name = canonicalScriptName(card.name);
   if (name === 'rapier') return 'rapier';
+  if (name === "terra's past") return 'terraPast';
+  if (name === 'reverse blade sword') return 'reverseBladeSword';
+  if (name === 'sakabato') return 'sakabato';
+  if (name === "hyottoko's burn") return 'hyottokoBurn';
   if (name === 'curse of the flame ghost') return 'curseFlameGhost';
   return null;
 }
@@ -5464,19 +5623,62 @@ function getAttachedPalmTricks(state, catalyst) {
     trick?.equippedTo === catalyst._equipTargetId && !trick.faceDown));
 }
 
-function getEquipPalmTargets(state, playerIdx) {
-  return state.players[playerIdx].catalysts.flatMap((slot, zone) => {
+function getEquipTargetSeat(playerIdx, card) {
+  return getEquipPalmSpec(card) === 'hyottokoBurn' ? 1 - playerIdx : playerIdx;
+}
+
+function getEquipPalmTargets(state, playerIdx, equipCard) {
+  const spec = getEquipPalmSpec(equipCard);
+  const seat = getEquipTargetSeat(playerIdx, equipCard);
+  return state.players[seat].catalysts.flatMap((slot, zone) => {
     if (!slot || slot.faceDown) return [];
     const card = getCard(slot.cardId);
     if (!card) return [];
-    if (isReaperSwordsman(card) && (slot._equipCount || 0) + getAttachedPalmTricks(state, slot).length >= 2) return [];
+    const reaper = isReaperSwordsman(card);
+    if (reaper && (slot._equipCount || 0) + getAttachedPalmTricks(state, slot).length >= 2) return [];
+    if (spec === 'terraPast' && !cardNameHas(card,'terra')) return [];
+    if (['reverseBladeSword','sakabato'].includes(spec) && !reaper && !cardNameHas(card,'himura')) return [];
     return [zone];
   });
+}
+
+function getPlayerTurnNumber(state) {
+  return (state.turn - 1) * 2 + state.activePlayer;
+}
+
+function catalystCanAttackDirectly(state, playerIdx, slot) {
+  if (!slot || areCatalystEffectsLocked(state, slot)) return false;
+  const card = getCard(slot.cardId);
+  if (catalystProvidesEffect(state,slot,'anm-003-nolanthegreat') || slot._canAttackDirectly) return true;
+  if (catalystProvidesEffect(state,slot,'anm-000-terrasladespartner') &&
+      getAttachedPalmTricks(state, slot).some(trick => trick.equipEffect === 'terraPast')) return true;
+  const field = state.players[playerIdx].fieldTrick;
+  return /jurain sisters/i.test(card?.name || '') && isFieldTrickActive(field) &&
+    /planet jurai/i.test(getCard(field.cardId)?.name || '');
+}
+
+function resolveHyottokoBurns(state) {
+  const due = [];
+  state.players.forEach(p => p.tricks.forEach(trick => {
+    if (!trick?.faceDown && trick?.equipEffect === 'hyottokoBurn' && getPlayerTurnNumber(state) >= trick.destroyAfterTurn) {
+      due.push(trick.equippedTo);
+    }
+  }));
+  state.players.forEach((player,seat) => player.catalysts.forEach((slot,zone) => {
+    if (slot?._equipTargetId && due.includes(slot._equipTargetId)) destroyCatalystByEffect(state,seat,zone,"Hyottoko's Burn");
+  }));
+  reconcileAttachedPalmTricks(state);
 }
 
 function reconcileAttachedPalmTricks(state) {
   for (const player of state.players) {
     player.tricks.forEach((trick, zone) => {
+      if (trick?.cardId === 'anm-024-blazeinginferno' && !trick.faceDown && !hasFaceUpVolcano(state)) {
+        player.tricks[zone] = null;
+        player.void.push(trick.cardId);
+        addLog(state, 'Blazing Inferno was destroyed because Volcano left the field.');
+        return;
+      }
       if (!trick?.equippedTo || state.players.some(controller => controller.catalysts.some(cat =>
         cat?._equipTargetId === trick.equippedTo && !cat.faceDown))) return;
       player.tricks[zone] = null;
@@ -5488,14 +5690,14 @@ function reconcileAttachedPalmTricks(state) {
 
 function beginEquipPalm(state, playerIdx, card, manual, { zoneIdx, handIdx }) {
   const targetZone = manual?.targetZone;
-  if (!getEquipPalmTargets(state, playerIdx).includes(targetZone)) {
-    return { ok:false, msg:'Choose a face-up Catalyst you control that can take another Equip.' };
+  if (!getEquipPalmTargets(state, playerIdx, card).includes(targetZone)) {
+    return {ok:false, msg:'Choose a legal face-up Catalyst for this Equip Trick.'};
   }
   const player = state.players[playerIdx];
   const fromHand = handIdx !== undefined;
   if (fromHand) zoneIdx = [1,2,3].find(zone => player.tricks[zone] === null);
   if (zoneIdx === undefined) return { ok:false, msg:'An Equip Trick needs an open central Trick Zone.' };
-  const target = player.catalysts[targetZone];
+  const target = state.players[getEquipTargetSeat(playerIdx, card)].catalysts[targetZone];
   const sequence = (state._equipSequence ?? 0) + 1;
   state._equipSequence = sequence;
   target._equipTargetId ??= sequence;
@@ -5513,7 +5715,7 @@ function settleEquipPalm(state, pending, negated) {
   const trick = player.tricks[zoneIdx];
   if (trick?.pendingEquip !== sequence) return { ok:true, resolved:true };
   const card = getCard(cardId);
-  const target = player.catalysts.find(slot => slot?._equipTargetId === targetId && !slot.faceDown);
+  const target = state.players.flatMap(seat => seat.catalysts).find(slot => slot?._equipTargetId === targetId && !slot.faceDown);
   const spellNegated = state.players[1 - playerIdx].spellNegator || state.players[1 - playerIdx].catalysts.some(slot =>
     slot && !slot.faceDown && /colossus/i.test(getCard(slot.cardId)?.name || ''));
   if (negated || spellNegated || !target || state.gameOver) {
@@ -5524,6 +5726,7 @@ function settleEquipPalm(state, pending, negated) {
     delete trick.pendingEquip;
     trick.equippedTo = targetId;
     trick.equipEffect = getEquipPalmSpec(card);
+    if (trick.equipEffect === 'hyottokoBurn') trick.destroyAfterTurn = getPlayerTurnNumber(state) + 3;
     addLog(state, `Effect Script: ${card.name} equipped to ${getCard(target.cardId).name}.`);
     runRegisteredPalmTriggers(state, playerIdx);
   }
@@ -5534,6 +5737,7 @@ function settleEquipPalm(state, pending, negated) {
 
 function activateSetPalmTrick(state, playerIdx, zoneIdx, manual) {
   if (state.gameOver || state.waitingForResponse || state.pendingDiscard) return { ok:false, msg:'Resolve the pending action before activating a Palm Trick.' };
+  if (getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending effect first.'};
   const p = state.players[playerIdx];
   if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Set Palm Tricks can only be activated during your Action Phase.' };
   const slot = p.tricks[zoneIdx];
@@ -5543,41 +5747,65 @@ function activateSetPalmTrick(state, playerIdx, zoneIdx, manual) {
   if (slot.setTurn === state.turn) return { ok:false, msg:'A set Palm Trick can be activated on a later Action Phase.' };
   const practiceError = forgePracticeRuntime()?.validateTrick(state, playerIdx, card, manual);
   if (practiceError) return { ok:false, msg:practiceError };
+  const anmError = getAnmTrickActivationError(state, playerIdx, card, manual, true);
+  if (anmError) return {ok:false, msg:anmError};
   if (isZeroDegreesLockActive(state)) return { ok:false, msg:'Zero Degrees is active — Palm Tricks cannot be played right now.' };
   if (state.players[1 - playerIdx].spellNegator) return { ok:false, msg:'Spell Negator is active — Palm Tricks are negated this turn.' };
   if (getEquipPalmSpec(card)) return beginEquipPalm(state, playerIdx, card, manual, { zoneIdx });
-  p.tricks[zoneIdx] = null;
-  p.void.push(slot.cardId);
-  addLog(state, `P${playerIdx+1} flipped and activated set Palm Trick: ${card.name}.`);
-  if (/fusion dance/i.test((card.name || '') + ' ' + (card.desc || ''))) {
-    p.fusionEnabled = true;
-    addLog(state, `Fusion is enabled for P${playerIdx+1} this Action Phase.`);
+  slot.faceDown = false;
+  slot.pendingPalm = true;
+  return beginResponseWindow(state,{type:'setPalm', playerIdx, zoneIdx, cardId:slot.cardId, manual},
+    {player:playerIdx,cardId:slot.cardId,source:'palm',effectType:classifyChainEffect(card),isCounter:false});
+}
+
+function settleSetPalm(state, pending, negated) {
+  const {playerIdx,zoneIdx,cardId,manual} = pending;
+  const player = state.players[playerIdx];
+  const slot = player.tricks[zoneIdx];
+  if (slot?.cardId !== cardId || !slot.pendingPalm) return {ok:true};
+  const card = getCard(cardId);
+  const problem = getAnmTrickActivationError(state,playerIdx,card,manual);
+  const blocked = negated || state.gameOver || state.players[1-playerIdx].spellNegator || problem;
+  if (blocked || !isAnmContinuousPalm(card)) {
+    player.tricks[zoneIdx] = null;
+    player.void.push(cardId);
+  } else delete slot.pendingPalm;
+  if (!blocked) {
+    if (isFusionDance(card)) player.fusionEnabled = true;
+    runPalmScript(state,playerIdx,card,manual);
+    runRegisteredPalmTriggers(state,playerIdx);
   }
-  runPalmScript(state, playerIdx, card, manual);
-  runRegisteredPalmTriggers(state, playerIdx);
   reconcileAttachedPalmTricks(state);
-  return { ok: true, cardId: slot.cardId };
+  checkNoProgressDraw(state);
+  return {ok:true,resolved:true,cardId};
 }
 
 function activateSetFieldTrick(state, playerIdx) {
+  if (!isSpawnActionAvailable(state,playerIdx)) return {ok:false,msg:'Activate a Field Trick during your Action Phase.'};
   const p = state.players[playerIdx];
   if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Field Tricks can only be flipped during your Action Phase.' };
   if (!p.fieldTrick) return { ok: false, msg: 'No Field Trick is set.' };
   if (!p.fieldTrick.faceDown) return { ok: false, msg: 'Field Trick is already active.' };
+  recordActionPhaseAction(state, playerIdx);
   p.fieldTrick.faceDown = false;
   if (/road to greatness/i.test(getCard(p.fieldTrick.cardId)?.name || '')) p.fieldTrick.counters = Number(p.fieldTrick.counters || 0);
   const card = getCard(p.fieldTrick.cardId);
   addLog(state, `P${playerIdx+1} activated Field Trick: ${card ? card.name : 'Field Trick'}.`);
-  p.fusionEnabled = fieldTrickProvidesFusion(p.fieldTrick);
   return { ok: true, cardId: p.fieldTrick.cardId };
+}
+
+function isFusionDance(card) {
+  return /fusion dance/i.test((card?.name || '') + ' ' + (card?.desc || ''));
 }
 
 function executePalmTrickCore(state, playerIdx, handIdx, manual) {
   const p = state.players[playerIdx];
   if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Palm Tricks may only be activated during your Action Phase.' };
-  const cardId = p.hand[handIdx];
+  const cardId = state.players[playerIdx].hand[handIdx];
   const card = getCard(cardId);
   if (!card || card.cardType !== 'Palm Trick') return { ok: false, msg: 'Selected card is not a Palm Trick.' };
+  const anmError = getAnmTrickActivationError(state, playerIdx, card, manual);
+  if (anmError) return {ok:false, msg:anmError};
   if (isZeroDegreesLockActive(state)) return { ok:false, msg:'Zero Degrees is active — Palm Tricks cannot be played right now.' };
   if (state.players[1 - playerIdx].spellNegator) return { ok:false, msg:'Spell Negator is active — Palm Tricks are negated this turn.' };
   const opp = state.players[1 - playerIdx];
@@ -5593,10 +5821,13 @@ function executePalmTrickCore(state, playerIdx, handIdx, manual) {
   if (pilafZone >= 0 && /dragon ball/i.test(String(card.name || ''))) {
     return { ok:false, msg:`${getCard(opp.catalysts[pilafZone].cardId)?.name || "Emperor Pilaf's Great Robot"} prevents Dragon Ball cards from being activated.` };
   }
+  const continuousZone = isAnmContinuousPalm(card) ? [1,2,3].find(zone => !p.tricks[zone]) : null;
+  if (continuousZone === undefined) return {ok:false,msg:'A Continuous Trick needs an open central Trick Zone.'};
   p.hand.splice(handIdx, 1);
-  p.void.push(cardId);
+  if (continuousZone === null) p.void.push(cardId);
+  else p.tricks[continuousZone] = {cardId,faceDown:false};
   addLog(state, `P${playerIdx+1} activated Palm Trick: ${card.name}.`);
-  if (/fusion dance/i.test((card.name || '') + ' ' + (card.desc || ''))) {
+  if (isFusionDance(card)) {
     p.fusionEnabled = true;
     addLog(state, `Fusion is enabled for P${playerIdx+1} this Action Phase.`);
   }
@@ -5714,25 +5945,26 @@ function getFusionMaterialCandidates(state, playerIdx, desc, usedFieldIdxs, used
   return out;
 }
 
-function findFusionAssignment(state, playerIdx, spec, pos, usedFieldIdxs, usedHandIdxs, acc) {
+function findFusionAssignment(state, playerIdx, spec, pos, usedFieldIdxs, usedHandIdxs, acc, accept = () => true) {
   if (spec?.freeFusion) return { steps: [], fieldIdxs: [], handIdxs: [], materialCardIds: [] };
   if (spec?.requiresFieldAndHand) {
     for (const fieldMaterial of [0, 1]) {
       const materials = spec.materials.map((material, index) => ({
         ...material, zones:[index === fieldMaterial ? 'field' : 'hand']
       }));
-      const assignment = findFusionAssignment(state, playerIdx, { materials }, pos, usedFieldIdxs, usedHandIdxs, acc);
+      const assignment = findFusionAssignment(state, playerIdx, { materials }, pos, usedFieldIdxs, usedHandIdxs, acc, accept);
       if (assignment) return assignment;
     }
     return null;
   }
   /* ── pickN / pool: choose any N distinct cards from a pool ── */
   if (spec?.pickN && spec?.pool) {
-    return _findPickNAssignment(state, playerIdx, spec.pool, spec.pickN, 0, new Set(), new Set(), []);
+    return _findPickNAssignment(state, playerIdx, spec.pool, spec.pickN, 0, new Set(), new Set(), [], accept);
   }
   const materials = spec?.materials || [];
   if (pos >= materials.length) {
-    return { steps: acc.slice(), fieldIdxs: acc.filter(x => x.src === 'field').map(x => x.idx), handIdxs: acc.filter(x => x.src === 'hand').map(x => x.idx), materialCardIds: acc.map(x => x.cardId) };
+    const plan = { steps: acc.slice(), fieldIdxs: acc.filter(x => x.src === 'field').map(x => x.idx), handIdxs: acc.filter(x => x.src === 'hand').map(x => x.idx), materialCardIds: acc.map(x => x.cardId) };
+    return accept(plan) ? plan : null;
   }
   const desc = materials[pos];
   const candidates = getFusionMaterialCandidates(state, playerIdx, desc, usedFieldIdxs, usedHandIdxs);
@@ -5741,16 +5973,17 @@ function findFusionAssignment(state, playerIdx, spec, pos, usedFieldIdxs, usedHa
     const nextUsedHand = new Set(usedHandIdxs);
     if (cand.src === 'field') nextUsedField.add(cand.idx); else nextUsedHand.add(cand.idx);
     acc.push({ ...cand, label: desc.label || desc.exact || cand.card.name });
-    const found = findFusionAssignment(state, playerIdx, spec, pos + 1, nextUsedField, nextUsedHand, acc);
+    const found = findFusionAssignment(state, playerIdx, spec, pos + 1, nextUsedField, nextUsedHand, acc, accept);
     if (found) return found;
     acc.pop();
   }
   return null;
 }
 /* Backtracking search: pick exactly N distinct cards that each match a different pool descriptor */
-function _findPickNAssignment(state, playerIdx, pool, n, pos, usedFieldIdxs, usedHandIdxs, acc) {
+function _findPickNAssignment(state, playerIdx, pool, n, pos, usedFieldIdxs, usedHandIdxs, acc, accept) {
   if (acc.length === n) {
-    return { steps: acc.slice(), fieldIdxs: acc.filter(x => x.src === 'field').map(x => x.idx), handIdxs: acc.filter(x => x.src === 'hand').map(x => x.idx), materialCardIds: acc.map(x => x.cardId) };
+    const plan = { steps: acc.slice(), fieldIdxs: acc.filter(x => x.src === 'field').map(x => x.idx), handIdxs: acc.filter(x => x.src === 'hand').map(x => x.idx), materialCardIds: acc.map(x => x.cardId) };
+    return accept(plan) ? plan : null;
   }
   if (pos >= pool.length) return null;              // exhausted pool before finding N
   if (pool.length - pos < n - acc.length) return null; // not enough pool entries left
@@ -5761,7 +5994,7 @@ function _findPickNAssignment(state, playerIdx, pool, n, pos, usedFieldIdxs, use
       const nf = new Set(usedFieldIdxs); const nh = new Set(usedHandIdxs);
       if (cand.src === 'field') nf.add(cand.idx); else nh.add(cand.idx);
       acc.push({ ...cand, label: desc.label || desc.exact || cand.card.name });
-      const found = _findPickNAssignment(state, playerIdx, pool, n, i + 1, nf, nh, acc);
+      const found = _findPickNAssignment(state, playerIdx, pool, n, i + 1, nf, nh, acc, accept);
       if (found) return found;
       acc.pop();
     }
@@ -5769,96 +6002,90 @@ function _findPickNAssignment(state, playerIdx, pool, n, pos, usedFieldIdxs, use
   return null;
 }
 
-function getAvailableFusionSummons(state, playerIdx) {
-  const p = state.players[playerIdx];
-  const canUseFusion = p.fusionEnabled || fieldTrickProvidesFusion(p.fieldTrick);
-  if (!canUseFusion) return [];
-  const options = [];
-  p.fusionDeck.forEach((fusionId, fusionDeckIdx) => {
-    const fusionCard = getCard(fusionId);
-    if (!fusionCard) return;
-    if (fusionCard.practiceFusion && !fieldTrickProvidesFusion(p.fieldTrick)) return;
-    const spec = getFusionSpec(fusionCard);
-    if (!spec) return;
-    const assignment = findFusionAssignment(state, playerIdx, spec, 0, new Set(), new Set(), []);
-    if (!assignment) return;
-    options.push({ fusionDeckIdx, fusionId, fusionCard, materials: parseFusionMaterials(fusionCard), materialDescriptors: spec.pool || spec.materials || [], steps: assignment.steps || [], fieldIdxs: assignment.fieldIdxs || [], handIdxs: assignment.handIdxs || [], materialCardIds: assignment.materialCardIds || [], usesFieldEnabler: fieldTrickProvidesFusion(p.fieldTrick), freeFusion: !!spec.freeFusion, pickN: spec.pickN || 0, inferred: !!spec.inferred, anomaly: !!spec.anomaly });
+function getFusionPlan(state, playerIdx, fusionDeckIdx, removeMode, selected) {
+  const player = state.players[playerIdx];
+  const fusionId = player.fusionDeck[fusionDeckIdx];
+  const fusionCard = getCard(fusionId);
+  if (fusionCard?.cardType !== 'Fusion' || getSpecialSpawnError(state, playerIdx, fusionCard)) return null;
+  const spec = getFusionSpec(fusionCard);
+  if (!spec) return null;
+  const viaZone = removeMode === 'rfg';
+  if (viaZone) {
+    if (player._fusionZoneUsed || !state.players.some(seat => fieldTrickProvidesFusion(seat.fieldTrick))) return null;
+    if (spec.freeFusion || (spec.pickN || spec.materials?.length) !== 2) return null;
+  } else if (removeMode !== 'void' || !player.fusionEnabled || fusionCard.practiceFusion) return null;
+  const accept = plan => {
+    if (viaZone && (plan.fieldIdxs.length !== 1 || plan.handIdxs.length !== 1)) return false;
+    if (!selected) return true;
+    return plan.fieldIdxs.length === selected.field.length && plan.handIdxs.length === selected.hand.length &&
+      plan.fieldIdxs.every(index => selected.field.includes(index)) && plan.handIdxs.every(index => selected.hand.includes(index));
+  };
+  const assignment = findFusionAssignment(state, playerIdx, spec, 0, new Set(), new Set(), [], accept);
+  if (!assignment || !accept(assignment)) return null;
+  const zones = player.catalysts.flatMap((slot,index) => !slot || assignment.fieldIdxs.includes(index) ? [index] : []);
+  if (!zones.length) return null;
+  return {...assignment, zones, fusionDeckIdx, fusionId, fusionCard, removeMode,
+    materials:parseFusionMaterials(fusionCard), usesFieldEnabler:viaZone, freeFusion:!!spec.freeFusion};
+}
+
+function getAvailableFusionSummons(state, playerIdx, listZoneMaterials = false) {
+  const player = state.players[playerIdx];
+  return player.fusionDeck.flatMap((_, index) => {
+    const fieldPlan = getFusionPlan(state, playerIdx, index, 'rfg');
+    const dancePlan = getFusionPlan(state, playerIdx, index, 'void');
+    const zonePlans = fieldPlan && listZoneMaterials
+      ? player.catalysts.flatMap((slot, field) => slot ? player.hand.map((_, hand) =>
+        getFusionPlan(state, playerIdx, index, 'rfg', {field:[field], hand:[hand]})
+      ) : []).filter(Boolean)
+      : [fieldPlan];
+    return [...zonePlans,dancePlan].filter(Boolean);
   });
-  return options;
 }
 
 function fusionSummonDetailed(state, playerIdx, fusionDeckIdx, zoneIdx, fieldIdxs, handIdxs, removeMode, manual) {
-  const p = state.players[playerIdx];
-  if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Fusion Spawn can only happen in your Action Phase.' };
-  const fusionId = p.fusionDeck[fusionDeckIdx];
-  const fusionCard = getCard(fusionId);
-  if (!fusionCard) return { ok:false, msg:'Invalid Fusion card.' };
-  const spec = getFusionSpec(fusionCard);
-  if (!spec) return { ok:false, msg:'No Fusion spec found for that card.' };
-  if (fusionCard.practiceFusion) {
-    if (!fieldTrickProvidesFusion(p.fieldTrick) || removeMode !== 'rfg') {
-      return { ok:false, msg:'Activate Fusion Zone and remove one assigned field material and one assigned hand material from play.' };
-    }
-    const block = getSummonRestriction(state, playerIdx, fusionCard);
-    if (block) return { ok:false, msg:block };
-    if (p.specialSummonCount >= MAX_SPECIAL_SUMMONS) return { ok:false, msg:'The Special Spawn limit has been reached.' };
+  if (!isSpawnActionAvailable(state, playerIdx)) return {ok:false, msg:'Fusion Spawn requires your Action Phase with no response pending.'};
+  if (!Array.isArray(fieldIdxs) || !Array.isArray(handIdxs)) return {ok:false, msg:'Choose the required Fusion materials.'};
+  if (new Set(fieldIdxs).size !== fieldIdxs.length || new Set(handIdxs).size !== handIdxs.length) {
+    return {ok:false, msg:'Choose distinct Fusion materials.'};
   }
-  const assignment = spec.freeFusion ? { fieldIdxs:[], handIdxs:[], materialCardIds:[] } : findFusionAssignment(state, playerIdx, spec, 0, new Set(), new Set(), []);
-  if (!assignment) return { ok:false, msg:'No legal Fusion material assignment exists right now.' };
-  /* ── pickN validation: any N distinct pool members are legal ── */
-  if (spec.pickN && spec.pool) {
-    const totalChosen = (fieldIdxs||[]).length + (handIdxs||[]).length;
-    if (totalChosen !== spec.pickN) return { ok:false, msg:`This Fusion requires exactly ${spec.pickN} materials from its crew pool.` };
-    const poolNames = spec.pool.map(m => (m.exact||m.label||'').toLowerCase());
-    const chosenNames = [];
-    for (const idx of (fieldIdxs||[])) { const s = p.catalysts[idx]; const c = s ? getCard(s.cardId) : null; if (!c) return { ok:false, msg:'Invalid field material.' }; chosenNames.push(c.name.toLowerCase()); }
-    for (const idx of (handIdxs||[])) { const c = getCard(p.hand[idx]); if (!c) return { ok:false, msg:'Invalid hand material.' }; chosenNames.push(c.name.toLowerCase()); }
-    if (new Set(chosenNames).size !== spec.pickN) return { ok:false, msg:'Each Fusion material must be a different Catalyst.' };
-    for (const cn of chosenNames) { if (!poolNames.includes(cn)) return { ok:false, msg:`"${cn}" is not a valid Fusion material for this card.` }; }
-  } else if (!spec.freeFusion) {
-    const chosenField = (fieldIdxs || []).slice().sort((a,b)=>a-b).join('|');
-    const chosenHand = (handIdxs || []).slice().sort((a,b)=>a-b).join('|');
-    const legalField = (assignment.fieldIdxs || []).slice().sort((a,b)=>a-b).join('|');
-    const legalHand = (assignment.handIdxs || []).slice().sort((a,b)=>a-b).join('|');
-    if (chosenField !== legalField || chosenHand !== legalHand) return { ok:false, msg:'Chosen Fusion materials do not match a legal assignment.' };
+  const plan = getFusionPlan(state, playerIdx, fusionDeckIdx, removeMode, {field:fieldIdxs, hand:handIdxs});
+  if (!plan || !plan.zones.includes(zoneIdx)) return {ok:false, msg:'No legal Fusion Spawn matches those materials and zone.'};
+
+  const player = state.players[playerIdx];
+  const followUp = manual?.destin?.handIdx;
+  const priorContext = state._manualSummonContext;
+  state._manualSummonContext = manual?.destin ? {...manual, destin:{
+    handIdx:Number.isInteger(followUp) && !handIdxs.includes(followUp)
+      ? followUp - handIdxs.filter(idx => idx < followUp).length : -1
+  }} : manual || null;
+  recordActionPhaseAction(state, playerIdx);
+  for (const index of plan.fieldIdxs) {
+    const slot = player.catalysts[index];
+    state.players[getCatalystOwner(slot, playerIdx)][removeMode].push(slot.cardId);
+    player.catalysts[index] = null;
   }
-  if (p.catalysts[zoneIdx] !== null) return { ok:false, msg:'Chosen Catalyst Zone is occupied.' };
-  const consumedIds = [];
-  const finalRemoveMode = removeMode === 'rfg' ? 'rfg' : 'void';
-  (fieldIdxs || []).slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.catalysts[idx]; p.catalysts[idx] = null; if (sent) { consumedIds.push(sent.cardId); if (finalRemoveMode === 'rfg') p.rfg.push(sent.cardId); else p.void.push(sent.cardId); } });
-  (handIdxs || []).slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.hand.splice(idx,1)[0]; if (sent) { consumedIds.push(sent); if (finalRemoveMode === 'rfg') p.rfg.push(sent); else p.void.push(sent); } });
-  p._manualSummonContext = manual || null;
-  const removedFusionId = p.fusionDeck.splice(fusionDeckIdx, 1)[0];
-  const placed = specialSummonToZone(state, playerIdx, removedFusionId, zoneIdx, finalRemoveMode === 'rfg' ? 'Fusion Zone' : 'Fusion Spawn');
-  p._manualSummonContext = null;
-  if (!placed.ok) { p.fusionDeck.splice(fusionDeckIdx, 0, removedFusionId); return placed; }
-  if (p.catalysts[zoneIdx]) p.catalysts[zoneIdx]._fusionMaterialIds = consumedIds.slice();
-  addLog(state, `Fusion materials used: ${parseFusionMaterials(fusionCard).join(' + ')}.${finalRemoveMode === 'rfg' ? ' Materials were removed from game.' : ''}`);
-  return { ok:true, fusionId:removedFusionId, materials:parseFusionMaterials(fusionCard) };
+  for (const index of plan.handIdxs.slice().sort((a,b) => b-a)) {
+    player[removeMode].push(player.hand.splice(index, 1)[0]);
+  }
+  player.fusionDeck.splice(fusionDeckIdx, 1);
+  if (removeMode === 'rfg') player._fusionZoneUsed = true;
+  else player.fusionEnabled = false;
+  try {
+    const placed = specialSummonToZone(state, playerIdx, plan.fusionId, zoneIdx,
+      removeMode === 'rfg' ? 'Fusion Zone' : 'Fusion Dance', {_fusionMaterialIds:plan.materialCardIds.slice()});
+    if (!placed.ok) return placed;
+  } finally {
+    state._manualSummonContext = priorContext;
+  }
+  addLog(state, `Fusion materials used: ${plan.materials.join(' + ')}.${removeMode === 'rfg' ? ' Materials were removed from game.' : ''}`);
+  return {ok:true, fusionId:plan.fusionId, materials:plan.materials};
 }
 
 function fusionSummon(state, playerIdx, fusionDeckIdx, zoneIdx) {
-  const p = state.players[playerIdx];
-  if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Fusion Spawn can only happen in your Action Phase.' };
-  const options = getAvailableFusionSummons(state, playerIdx);
-  const option = options.find(o => o.fusionDeckIdx === fusionDeckIdx);
-  if (!option) return { ok: false, msg: 'No legal Fusion Spawn available for that card.' };
-  if (option.fusionCard.practiceFusion) {
-    return fusionSummonDetailed(state, playerIdx, fusionDeckIdx, zoneIdx, option.fieldIdxs, option.handIdxs, 'rfg');
-  }
-  if (p.catalysts[zoneIdx] !== null) return { ok: false, msg: 'Chosen Catalyst Zone is occupied.' };
-  if (!option.freeFusion) {
-    option.fieldIdxs.slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.catalysts[idx]; p.catalysts[idx] = null; if (sent) p.void.push(sent.cardId); });
-    option.handIdxs.slice().sort((a,b)=>b-a).forEach(idx => { const sent = p.hand.splice(idx,1)[0]; if (sent) p.void.push(sent); });
-  }
-  if (!option.usesFieldEnabler && !p.fusionEnabled) return { ok: false, msg: 'Fusion Dance or Fusion Zone is required.' };
-  const fusionId = p.fusionDeck.splice(option.fusionDeckIdx, 1)[0];
-  const placed = specialSummonToZone(state, playerIdx, fusionId, zoneIdx, option.usesFieldEnabler ? 'Fusion Zone' : 'Fusion Spawn');
-  if (!placed.ok) { p.fusionDeck.splice(option.fusionDeckIdx, 0, fusionId); return placed; }
-  if (p.catalysts[zoneIdx]) p.catalysts[zoneIdx]._fusionMaterialIds = (option.materialCardIds || []).slice();
-  p.fusionEnabled = !!option.usesFieldEnabler;
-  addLog(state, option.freeFusion ? `Legacy Fusion Spawn: ${option.fusionCard.name} used no explicit material line in source data.` : `Fusion materials used: ${option.materials.join(' + ')}.`);
-  return { ok: true, fusionId, materials: option.materials };
+  const option = getAvailableFusionSummons(state, playerIdx)
+    .find(plan => plan.fusionDeckIdx === fusionDeckIdx && plan.zones.includes(zoneIdx));
+  if (!option) return {ok:false, msg:'No legal Fusion Spawn is available for that card and zone.'};
+  return fusionSummonDetailed(state, playerIdx, fusionDeckIdx, zoneIdx, option.fieldIdxs, option.handIdxs, option.removeMode);
 }
 
 function resetChainState(state) {
@@ -5872,8 +6099,31 @@ function resetChainState(state) {
 function classifyChainEffect(card) {
   const txt = `${(card && card.name) || ''} ${(card && card.desc) || ''}`.toLowerCase();
   if (/negate attack|stop attack|cancel attack/.test(txt)) return 'negate_attack';
-  if (/negate|counter/.test(txt)) return 'negate';
+  if (/negate|\bcounter\b(?!\s+pressure)/.test(txt)) return 'negate';
   return 'generic';
+}
+
+function isAnmQuickPalm(card) {
+  return card?.id === 'anm-005-lightningstrike' && /quick.play/i.test(card.sub || '');
+}
+
+function getRespondableQuickPalms(state,seat) {
+  if (!state.waitingForResponse || state.currentResponder !== seat || isZeroDegreesLockActive(state) ||
+      state.chain[state.chain.length-1]?.isCounter) return [];
+  return state.players[seat].hand.flatMap((id,index) => {
+    const card = getCard(id);
+    return isAnmQuickPalm(card) && !getAnmTrickActivationError(state,seat,card) ? [index] : [];
+  });
+}
+
+function queueQuickPalmResponse(state,seat,handIdx) {
+  if (!getRespondableQuickPalms(state,seat).includes(handIdx)) return {ok:false,msg:'Choose an eligible Quick Palm Trick.'};
+  const [cardId] = state.players[seat].hand.splice(handIdx,1);
+  state.chain.push({player:seat,cardId,source:'quickPalm',fromHand:true,effectType:'generic',isCounter:false});
+  state.currentResponder = 1-seat;
+  state.consecutivePasses = 0;
+  addLog(state,`P${seat+1} chained ${getCard(cardId).name}.`);
+  return {ok:true,waiting:true};
 }
 
 function getRespondableTricks(state, playerIdx) {
@@ -5885,18 +6135,22 @@ function getRespondableTricks(state, playerIdx) {
     if (!slot || !slot.faceDown || slot.isLibra) return;
     const card = getCard(slot.cardId);
     if (!card) return;
-    if (!['Concealed Trick','Counter Trick'].includes(card.cardType)) return;
+    const quick = isAnmQuickPalm(card);
+    if (!quick && !['Concealed Trick','Counter Trick'].includes(card.cardType)) return;
+    if (quick && ((slot.setPlayerTurn ?? (slot.setTurn === state.turn ? getPlayerTurnNumber(state) : -1)) === getPlayerTurnNumber(state) || getAnmTrickActivationError(state,playerIdx,card))) return;
+    if (card.id === 'anm-023-thechosenone' && getChosenOneError(state, playerIdx)) return;
     if (card.practiceNote && (card.practiceEffect?.type !== 'boost' || !p.catalysts.some(slot => slot && !slot.faceDown))) return;
     const isCounter = card.cardType === 'Counter Trick' || /subtype:\s*counter/i.test(String(card.desc||'')) || /counter/i.test(String(card.cardType||''));
     if (counterOnly && !isCounter) return;
     const effectType = classifyChainEffect(card);
     if (effectType === 'negate_attack' && ['catalystFlip','battleFlip'].includes(state.pendingAction?.type)) return;
-    out.push({ zone, cardId: slot.cardId, card, isCounter, effectType });
+    out.push({ zone, cardId: slot.cardId, card, isCounter, effectType, quick });
   });
   return out;
 }
 
 function beginResponseWindow(state, pendingAction, openerLink) {
+  recordActionPhaseAction(state, openerLink.player);
   state.pendingAction = pendingAction;
   state.chain = [openerLink];
   state.waitingForResponse = true;
@@ -5908,15 +6162,16 @@ function beginResponseWindow(state, pendingAction, openerLink) {
 }
 
 function activatePalmTrick(state, playerIdx, handIdx, manual) {
-  const p = state.players[playerIdx];
-  if (state.waitingForResponse) return { ok: false, msg: 'A chain is already open.' };
-  if (state.phaseName !== 'action' || state.activePlayer !== playerIdx) return { ok: false, msg: 'Palm Tricks may only be activated during your Action Phase.' };
-  const cardId = p.hand[handIdx];
+  if (!isSpawnActionAvailable(state,playerIdx)) return {ok:false,msg:'Activate a Palm Trick during your Action Phase after any pending choice or Chain.'};
+  const cardId = state.players[playerIdx].hand[handIdx];
   const card = getCard(cardId);
   if (!card || card.cardType !== 'Palm Trick') return { ok: false, msg: 'Selected card is not a Palm Trick.' };
   const practiceError = forgePracticeRuntime()?.validateTrick(state, playerIdx, card, manual);
   if (practiceError) return { ok:false, msg:practiceError };
+  const anmError = getAnmTrickActivationError(state, playerIdx, card, manual, true);
+  if (anmError) return {ok:false, msg:anmError};
   if (isZeroDegreesLockActive(state)) return { ok:false, msg:'Zero Degrees is active — Palm Tricks cannot be played right now.' };
+  if (isAnmContinuousPalm(card) && [1,2,3].every(zone => state.players[playerIdx].tricks[zone])) return {ok:false,msg:'A Continuous Trick needs an open central Trick Zone.'};
   if (getEquipPalmSpec(card)) return beginEquipPalm(state, playerIdx, card, manual, { handIdx });
   return beginResponseWindow(state, { type: 'palm', playerIdx, handIdx, cardId, manual }, { player: playerIdx, cardId, source: 'palm', effectType: classifyChainEffect(card), isCounter: false });
 }
@@ -5924,10 +6179,13 @@ function activatePalmTrick(state, playerIdx, handIdx, manual) {
 function declareAttack(state, attackerPlayer, attackerZone, defenderPlayer, defenderZone) {
   if (state.gameOver || state.phaseName !== 'battle' || state.activePlayer !== attackerPlayer || defenderPlayer !== 1-attackerPlayer || state.pendingDiscard) return { ok:false, msg:'Attack the opponent during your Battle Phase.' };
   if (attackerPlayer === 0 && state.turn === 1 && state.isP1FirstTurn) return { ok:false, msg:'The first player cannot attack on the first turn.' };
+  if (getAnmChoiceSeat(state) !== null) return {ok:false,msg:'Resolve the pending effect before attacking.'};
   const atk = state.players[attackerPlayer];
   const atkCat = atk.catalysts[attackerZone];
   if (!atkCat) return { ok: false, msg: 'No attacker in this zone.' };
   if (!canAttackFromPosition(atkCat)) return { ok: false, msg: 'Catalyst must be in ATK position to attack.' };
+  if (atkCat.cannotAttackThisTurn || isUltimatePriceAttackLocked(state,atkCat)) return {ok:false,msg:'This Catalyst cannot attack yet.'};
+  if (defenderZone === -1 && !getLegalAttackTargets(state,attackerPlayer,attackerZone).includes(-1)) return {ok:false,msg:'The opponent still has a Catalyst to defend their Chi.'};
   if (atkCat.attackedThisTurn) return { ok: false, msg: 'This Catalyst already attacked this turn.' };
   if (state.waitingForResponse) return { ok: false, msg: 'A chain is already open.' };
   if (defenderZone !== -1 && (!Number.isInteger(defenderZone) || !state.players[defenderPlayer].catalysts[defenderZone])) {
@@ -5946,6 +6204,13 @@ function queueConcealedResponse(state, playerIdx, zoneIdx, manual) {
   const opts = getRespondableTricks(state, playerIdx);
   const chosen = opts.find(o => o.zone === zoneIdx);
   if (!chosen) return { ok: false, msg: 'That set card cannot respond right now.' };
+  const chosenOne = chosen.cardId === 'anm-023-thechosenone';
+  if (chosenOne) {
+    if (!getAnmDeckChoices(state,playerIdx,'chosenOne').some(option=>option.value===manual?.choiceCardId)) {
+      return {ok:false,msg:'Choose a legal Catalyst in your Deck for The Chosen One.'};
+    }
+    state.players[playerIdx].chi -= 1500;
+  }
   const practiceError = forgePracticeRuntime()?.validateTrick(state, playerIdx, chosen.card, manual);
   if (practiceError) return { ok:false, msg:practiceError };
   const p = state.players[playerIdx];
@@ -5960,12 +6225,12 @@ function queueConcealedResponse(state, playerIdx, zoneIdx, manual) {
     return { ok:true, waiting:true, prevented:true };
   }
   p.tricks[zoneIdx] = { ...p.tricks[zoneIdx], faceDown: false };
-  state.chain.push({ player: playerIdx, cardId: chosen.cardId, source: 'concealed', zoneIdx, effectType: chosen.effectType, isCounter: chosen.isCounter, manual });
+  state.chain.push({ player: playerIdx, cardId: chosen.cardId, source: chosen.quick ? 'quickPalm' : 'concealed', zoneIdx, effectType: chosen.effectType, isCounter: chosen.isCounter, manual });
   state.currentResponder = 1 - playerIdx;
   state.consecutivePasses = 0;
   addLog(state, `P${playerIdx+1} chained ${chosen.card.name} as Link ${state.chain.length}.`);
   addLog(state, chosen.isCounter ? 'Counter Trick priority is now active.' : `Response window: P${state.currentResponder + 1} may respond.`);
-  runRegisteredConcealedTriggers(state, playerIdx);
+  if (!chosen.quick) runRegisteredConcealedTriggers(state, playerIdx);
   return { ok: true, waiting: true };
 }
 
@@ -5982,6 +6247,21 @@ function passChain(state, playerIdx) {
   return { ok: true, waiting: true };
 }
 
+function settleQuickPalm(state,link,negated) {
+  const player = state.players[link.player];
+  const card = getCard(link.cardId);
+  if (!link.fromHand) {
+    const slot = player.tricks[link.zoneIdx];
+    if (slot?.cardId !== link.cardId) return;
+    player.tricks[link.zoneIdx] = null;
+  }
+  player.void.push(link.cardId);
+  if (negated || state.gameOver || isZeroDegreesLockActive(state) || state.players[1-link.player].spellNegator ||
+      getAnmTrickActivationError(state,link.player,card)) return;
+  runPalmScript(state,link.player,card);
+  runRegisteredPalmTriggers(state,link.player);
+}
+
 function resolveChain(state) {
   const pending = state.pendingAction;
   addLog(state, `Resolving chain with ${state.chain.length} link${state.chain.length === 1 ? '' : 's'} (LIFO).`);
@@ -5990,6 +6270,14 @@ function resolveChain(state) {
     const link = state.chain[i];
     const card = getCard(link.cardId);
     if (negated.has(i)) {
+      if (link.source === 'quickPalm') settleQuickPalm(state,link,true);
+      if (link.cardId === 'anm-023-thechosenone') {
+        const player = state.players[link.player];
+        if (player.tricks[link.zoneIdx]?.cardId === link.cardId) {
+          player.tricks[link.zoneIdx] = null;
+          player.void.push(link.cardId);
+        }
+      }
       addLog(state, `Link ${i+1} — ${card ? card.name : 'Effect'} was negated.`);
       continue;
     }
@@ -6008,10 +6296,11 @@ function resolveChain(state) {
       continue;
     }
     addLog(state, `Link ${i+1} — ${card ? card.name : 'Effect'} resolved.`);
+    if (link.source === 'quickPalm') settleQuickPalm(state,link,false);
     if (link.source === 'concealed') {
       runConcealedResolutionScript(state, link);
       const inferredKeepsFaceUp = /continuous/i.test(String(card?.sub || '')) || inferCommonStringEffects(card).some(e => e.type === 'fieldAuraPR' || e.type === 'fieldAuraCP');
-      const keepFaceUp = /jessica'?s love/i.test(card?.name || '') || /spell negator/i.test(card?.name || '') || /the chosen one/i.test(card?.name || '') || inferredKeepsFaceUp;
+      const keepFaceUp = /jessica'?s love/i.test(card?.name || '') || /spell negator/i.test(card?.name || '') || card?.id === 'anm-023-thechosenone' || inferredKeepsFaceUp;
       if (!keepFaceUp) {
         const zoneIdx = typeof link.zoneIdx === 'number' ? link.zoneIdx : -1;
         if (zoneIdx >= 0 && state.players[link.player].tricks[zoneIdx]) {
@@ -6024,6 +6313,7 @@ function resolveChain(state) {
   const openerNegated = negated.has(0) || (pending && pending.negated);
   resetChainState(state);
   reconcileAttachedPalmTricks(state);
+  if (pending?.type === 'setPalm') return settleSetPalm(state,pending,openerNegated);
   if (pending?.type === 'equipPalm') return settleEquipPalm(state, pending, openerNegated);
   if (pending?.type === 'battleFlip') {
     if (!openerNegated && !state.gameOver && originalBattleParticipant(state, pending, true)) {
@@ -6042,6 +6332,11 @@ function resolveChain(state) {
     return { ok:true, resolved:true };
   }
   if (!pending || openerNegated) {
+    if (pending?.type === 'palm' && pending.cardId?.startsWith('anm-')) {
+      const player = state.players[pending.playerIdx];
+      const index = player.hand[pending.handIdx] === pending.cardId ? pending.handIdx : player.hand.indexOf(pending.cardId);
+      if (index >= 0) player.void.push(player.hand.splice(index,1)[0]);
+    }
     if (pending && pending.type === 'attack') {
       addLog(state, 'Attack resolution was stopped by the chain.');
       // onAttackNegated triggers (e.g. Goku gains PR when negated)
@@ -6062,7 +6357,25 @@ function resolveChain(state) {
     checkNoProgressDraw(state);
     return { ok: true, resolved: true, negated: true };
   }
-  if (pending.type === 'palm') return executePalmTrickCore(state, pending.playerIdx, pending.handIdx, pending.manual);
+  if (pending.type === 'anmUltimate') {
+    const {playerIdx,zone,cardId} = pending;
+    const source = state.players[playerIdx].tricks[zone];
+    if (source?.cardId === cardId && !source.faceDown) runPalmScript(state,playerIdx,getCard(cardId));
+    return {ok:true};
+  }
+  if (pending.type === 'palm') {
+    const player = state.players[pending.playerIdx];
+    const index = player.hand[pending.handIdx] === pending.cardId ? pending.handIdx : player.hand.indexOf(pending.cardId);
+    if (index < 0) {
+      addLog(state,'The original Palm Trick is no longer available.');
+      return {ok:true,resolved:true};
+    }
+    const result = executePalmTrickCore(state,pending.playerIdx,index,pending.manual);
+    if (result.ok) return result;
+    player.void.push(player.hand.splice(index,1)[0]);
+    addLog(state,`The Palm Trick resolved without effect. ${result.msg || ''}`);
+    return {ok:true,resolved:true};
+  }
   if (pending.type === 'attack') return resolveDeclaredBattle(state, pending);
   return { ok: true, resolved: true };
 }
@@ -6158,7 +6471,7 @@ function getBattleFlipEffects(cardId) {
 function runCatalystFlipEffects(state, playerIdx, zoneIdx, battle) {
   const player = state.players[playerIdx];
   const source = player.catalysts[zoneIdx];
-  if (!source) return;
+  if (!source || areCatalystEffectsLocked(state, source)) return;
   for (const effect of getBattleFlipEffects(source.cardId)) {
     if (state.gameOver || player.catalysts[zoneIdx] !== source) break;
     const card = getCard(source.cardId);
@@ -6226,7 +6539,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
   if (!atkCat) return { ok: false, msg: 'No attacker in this zone.' };
   if (!canAttackFromPosition(atkCat)) return { ok: false, msg: 'Catalyst must be in ATK position to attack.' };
   if (atkCat.cannotAttackThisTurn) return { ok: false, msg: 'This Catalyst cannot attack this turn.' };
-  if (atkCat._cannotAttackUntilTurn && state.turn <= atkCat._cannotAttackUntilTurn) return { ok:false, msg:'This Catalyst cannot attack yet.' };
+  if (isUltimatePriceAttackLocked(state,atkCat) || (atkCat._cannotAttackUntilTurn && state.turn <= atkCat._cannotAttackUntilTurn)) return { ok:false, msg:'This Catalyst cannot attack yet.' };
   const defSlotCheck = defenderZone >= 0 ? state.players[defenderPlayer].catalysts[defenderZone] : null;
   if (hasAttackProtection(def, defSlotCheck)) return { ok:false, msg:'That Catalyst is protected from attacks.' };
   if (defSlotCheck && defSlotCheck._cannotBeAttackedFaceUpAtk && defSlotCheck.position === 'atk') return { ok:false, msg:'That Catalyst cannot be attacked while face-up in ATK position.' };
@@ -6284,8 +6597,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
 
   // Direct attack?
   if (defenderZone === -1) {
-    const planetJuraiActive = isFieldTrickActive(atk.fieldTrick) && /planet jurai/i.test(getCard(atk.fieldTrick.cardId)?.name || '');
-    const canDirectByEffect = !!atkCat._canAttackDirectly || (/jurain sisters/i.test(atkCard.name || '') && planetJuraiActive);
+    const canDirectByEffect = catalystCanAttackDirectly(state, attackerPlayer, atkCat);
     if (atkCat._captainAmericaNoDirectThisTurn) return { ok:false, msg:'Captain America cannot attack Chi directly after using its sweep effect this turn.' };
     if (!canDirectByEffect && !isFieldClearForDirectAttack(state, defenderPlayer)) return { ok: false, msg: 'Opponent still controls a Catalyst — cannot attack directly.' };
 
@@ -6296,7 +6608,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
     addLog(state, `⚔ P${attackerPlayer+1}'s ${atkCard.name} (${atkPR}) attacks directly! ${dmg} Logic damage to P${defenderPlayer+1}'s Chi.`);
     addLog(state, `Chi: P${defenderPlayer+1} = ${def.chi}`);
     // Battle damage triggers
-    runRegisteredOnBattleDamage(state, attackerPlayer, attackerZone, defenderPlayer, dmg);
+    runRegisteredOnBattleDamage(state, attackerPlayer, attackerZone, defenderPlayer, dmg, true);
     if (dmg > 0 && atk.catalysts[attackerZone]?._trialSword) { const drawn = drawCard(state, attackerPlayer); if (drawn) addLog(state, `Effect Script: Trial Sword drew ${getCard(drawn)?.name || 'a card'} after a direct attack.`); }
 
     // LeGat0: if a stolen Catalyst attacks directly, controller draws 1
@@ -6343,7 +6655,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         atk.kills++;
         addLog(state, `⚔ ATK vs ATK: ${atkCard.name} (${atkPR}) beats ${defCard.name} (${defPR}). ${defCard.name} → Void. ${dmg} Logic damage. +1 Kill for P${attackerPlayer+1}.`);
         setLastBattleResult(state, { type:'kill', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Kill + ${dmg} Chi damage.` });
-        addRoadToGreatnessCounter(state, attackerPlayer, 1);
+        addRoadToGreatnessCounter(state);
         result = { type: 'kill', dmg };
       }
     } else if (atkPR < defPR) {
@@ -6362,7 +6674,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         def.kills++;
         addLog(state, `⚔ ATK vs ATK: ${defCard.name} (${defPR}) beats ${atkCard.name} (${atkPR}). ${atkCard.name} → Void. ${dmg} recoil damage to P${attackerPlayer+1}. +1 Kill for P${defenderPlayer+1}.`);
         setLastBattleResult(state, { type:'killed', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:dmg, summary:`Attacker destroyed. ${dmg} Chi rebound.` });
-        addRoadToGreatnessCounter(state, defenderPlayer, 1);
+        addRoadToGreatnessCounter(state);
         result = { type: 'killed', dmg };
       }
     } else {
@@ -6376,14 +6688,14 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         atk.catalysts[attackerZone] = null;
         state.players[attackerOwner].void.push(atkCat.cardId);
         def.kills++;
-        addRoadToGreatnessCounter(state, defenderPlayer, 1);
+        addRoadToGreatnessCounter(state);
       }
       if (!defProtected) {
         runOnSelfDestroyed(state, defenderPlayer, defCat.cardId, { zone:defenderZone, destroyerPlayer:attackerPlayer, destroyerZone:attackerZone, reason:'battle' });
         def.catalysts[defenderZone] = null;
         state.players[defenderOwner].void.push(defCat.cardId);
         atk.kills++;
-        addRoadToGreatnessCounter(state, attackerPlayer, 1);
+        addRoadToGreatnessCounter(state);
       }
       addLog(state, `⚔ ATK vs ATK: ${atkCard.name} (${atkPR}) = ${defCard.name} (${defPR}). ${atkProtected && defProtected ? 'Both survived once-per-turn protection.' : atkProtected ? `${atkCard.name} survived once-per-turn protection.` : defProtected ? `${defCard.name} survived once-per-turn protection.` : 'Both → Void. +1 Kill each.'} No Logic damage.`);
       setLastBattleResult(state, { type: (atkProtected || defProtected) ? 'survive_battle' : 'mutual', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:0, summary: (atkProtected || defProtected) ? 'Mutual battle with once-per-turn survival applied.' : 'Mutual Kill. No Chi damage.' });
@@ -6403,7 +6715,7 @@ function executeAttackCore(state, attackerPlayer, attackerZone, defenderPlayer, 
         if (rapierDamage) applyChiDamage(state, def, rapierDamage);
         addLog(state, `⚔ ATK vs DEF (Great): ${atkCard.name} (${atkPR}) beats ${defCard.name} ★ (CP ${defCP}). Great Card → Void. +1 Kill. ${rapierDamage ? `Rapier inflicted ${rapierDamage} Chi damage.` : 'No Logic damage.'}`);
         setLastBattleResult(state, { type:'great_kill', attackerPlayer, attackerZone, defenderPlayer, defenderZone, chiDamage:rapierDamage, summary:'Great Card sent to Void. Kill scored.' });
-        addRoadToGreatnessCounter(state, attackerPlayer, 1);
+        addRoadToGreatnessCounter(state);
         result = { type: 'great_kill', dmg: rapierDamage };
       } else {
         // Normal DEF → Capture to Box
@@ -6568,20 +6880,8 @@ function endPhaseAction(state, playerIdx, action, sacrificeZone, targetIdx) {
     recordDuelCue(state, 'rescue', playerIdx);
     addLog(state, `P${playerIdx+1} Rescued ${resCard ? resCard.name : 'a Catalyst'} from opponent's Box → Deck (shuffled).`);
   } else if (action === 'destroyTrick') {
-    const tp = state.players[targetIdx.player];
-    let destroyed;
-    if (targetIdx.kind === 'field') {
-      destroyed = tp.fieldTrick;
-      tp.fieldTrick = null;
-      tp.fusionEnabled = false;
-    } else {
-      destroyed = tp.tricks[targetIdx.zone];
-      tp.tricks[targetIdx.zone] = null;
-    }
-    tp.void.push(destroyed.cardId);
-    const tCard = getCard(destroyed.cardId);
+    destroyTrickTarget(state, targetIdx, 'End Phase');
     recordDuelCue(state, 'destroyTrick', playerIdx, {targetSeat:targetIdx.player, zone:targetIdx.kind === 'field' ? -1 : targetIdx.zone});
-    addLog(state, `P${playerIdx+1} destroyed ${tCard ? tCard.name : 'a Trick card'} (P${targetIdx.player+1} ${targetIdx.kind === 'field' ? 'Field Trick' : 'zone ' + targetIdx.zone}).`);
   }
 
   advancePhase(state);
@@ -6590,7 +6890,7 @@ function endPhaseAction(state, playerIdx, action, sacrificeZone, targetIdx) {
 
 // ── WIN CONDITIONS ──
 function checkNoProgressDraw(state) {
-  if (state.gameOver || state.waitingForResponse || state.pendingDiscard) return false;
+  if (state.gameOver || state.waitingForResponse || state.pendingDiscard || getAnmChoiceSeat(state) !== null) return false;
   const couldAdvance = state.players.some((player, index) =>
     player.hand.length || player.deck.length || player.catalysts.some(Boolean) ||
     player.greatTalentPrizeActive || player.fieldTrick?.faceDown ||
@@ -6859,9 +7159,8 @@ function custom_tsunadeRevive(state, playerIdx) {
   if(vi<0){addLog(state,'Effect Script: No Tsunade in Void.');return;}
   const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}
   p.chi-=1000;
-  const[tId]=p.void.splice(vi,1);
-  p.catalysts[ez]={cardId:tId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:1600,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Tsunade',ez);
+  const result = specialSummonFromPile(state, playerIdx, p.void, vi, 'Tsunade', {atkMod:1600});
+  if (!result.ok) { p.chi += 1000; addLog(state, result.msg); return; }
   addLog(state,'Effect Script: Tsunade revived from Void (2000/2800).');
 }
 function custom_orochimaruSS(state, playerIdx) {
@@ -6872,11 +7171,12 @@ function custom_orochimaruSS(state, playerIdx) {
   const tZ=p.catalysts.findIndex(Boolean); if(tZ<0){addLog(state,'Effect Script: Orochimaru needs a Catalyst to tribute.');return;}
   const hi=p.hand.findIndex(id=>{const c=getCard(id);return c&&c.cardType==='Catalyst'&&Number(c.pr||0)<=2000;});
   if(hi<0){addLog(state,'Effect Script: Orochimaru — no valid Catalyst (≤2000 PR) in hand.');return;}
+  const problem = getSpecialSpawnError(state, playerIdx, getCard(p.hand[hi]));
+  if (problem) { addLog(state, problem); return; }
   const[sId]=p.hand.splice(hi,1);
   p.void.push(p.catalysts[tZ].cardId); p.catalysts[tZ]=null;
   const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0){p.hand.push(sId);addLog(state,'Effect Script: Orochimaru — no empty zone.');return;}
-  p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Orochimaru',ez);
+  specialSummonToZone(state, playerIdx, sId, ez, 'Orochimaru');
   state._orochiUses[k]=(state._orochiUses[k]||0)+1;
   addLog(state,`Effect Script: Orochimaru SS'd ${getCard(sId)?.name||'a Catalyst'} (${state._orochiUses[k]}/2 uses).`);
 }
@@ -7019,11 +7319,8 @@ function custom_koenmaFlip(state, playerIdx) {
   const p=state.players[playerIdx];
   const hi=p.hand.findIndex(id=>{const c=getCard(id);return c&&c.cardType==='Catalyst'&&Number(c.level||0)<=4&&(cardHasKind(c,'Demon')||cardHasKind(c,'Spirit'));});
   if(hi<0){addLog(state,'Effect Script: Koenma — no Demon/Spirit ≤Lv4 in hand.');return;}
-  const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}
-  const[sId]=p.hand.splice(hi,1);
-  p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Koenma',ez);
-  addLog(state,`Effect Script: Koenma (Flip) SS'd ${getCard(sId)?.name||'a Demon/Spirit'}.`);
+  const result = specialSummonFromPile(state, playerIdx, p.hand, hi, 'Koenma');
+  if (!result.ok) addLog(state, result.msg);
 }
 function custom_kaykoFlip(state, playerIdx) {
   const found=addCardToHandFromDeckByPredicate(state,playerIdx,c=>c.cardType==='Catalyst'&&Number(c.level||0)<=4&&cardHasKind(c,'Human'));
@@ -7046,11 +7343,8 @@ function custom_yukinaFlip(state, playerIdx) {
   const p=state.players[playerIdx];
   const hi=p.hand.findIndex(id=>cardNameHas(getCard(id)||{},'kuwabara')||cardNameHas(getCard(id)||{},'hiei'));
   if(hi<0){addLog(state,'Effect Script: Yukina — no Kuwabara or Hiei in hand.');return;}
-  const ez=getFirstEmptyCatalystZone(state,playerIdx); if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}
-  const[sId]=p.hand.splice(hi,1);
-  p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};
-  registerSpecialSummon(state,playerIdx,'Yukina',ez);
-  addLog(state,`Effect Script: Yukina (Flip) SS'd ${getCard(sId)?.name||'Kuwabara/Hiei'}.`);
+  const result = specialSummonFromPile(state, playerIdx, p.hand, hi, 'Yukina');
+  if (!result.ok) addLog(state, result.msg);
 }
 function custom_yokoKuramaFlip(state, playerIdx) {
   const p=state.players[playerIdx];
@@ -7149,7 +7443,9 @@ function custom_aceBurn(state,pi){applyChiDamage(state, state.players[1-pi], 500
 function custom_lawSwap(state,pi){const p=state.players[pi],opp=state.players[1-pi];if(p.chi<1000){addLog(state,'Effect Script: Law needs 1000 Chi.');return;}const mz=p.catalysts.findIndex(Boolean),oz=opp.catalysts.findIndex(Boolean);if(mz<0||oz<0){addLog(state,'Effect Script: Law — need Catalysts on both fields.');return;}p.chi-=1000;const tmp=p.catalysts[mz];p.catalysts[mz]=opp.catalysts[oz];opp.catalysts[oz]=tmp;addLog(state,`Effect Script: Law swapped ${getCard(p.catalysts[mz].cardId)?.name||'a Catalyst'} with ${getCard(opp.catalysts[oz].cardId)?.name||'a Catalyst'}.`);}
 function custom_kidKill(state,pi){const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'kid'));if(z>=0){state.players[pi].catalysts[z].atkMod=(state.players[pi].catalysts[z].atkMod||0)+300;addLog(state,'Effect Script: Kid permanently gained 300 Pressure.');}};
 function custom_bachiraNegate(state,pi){addLog(state,'Effect Script: Bachira negated attack and gained 300 Pressure (capture trigger).');const z=state.players[pi].catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'bachira'));if(z>=0)state.players[pi].catalysts[z].atkMod=(state.players[pi].catalysts[z].atkMod||0)+300;}
-function custom_nanaseSummon(state,pi){const p=state.players[pi];const idx=p.hand.findIndex(id=>{const c=getCard(id);return c&&c.cardType==='Catalyst'&&Number(c.level||0)<=3&&cardHasKind(c,'Warrior');});if(idx<0){addLog(state,'Effect Script: Nanase — no Warrior Lv3 or lower in hand.');return;}const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0)return;const[sId]=p.hand.splice(idx,1);p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};registerSpecialSummon(state,pi,'Nanase',ez);addLog(state,`Effect Script: Nanase SS'd ${getCard(sId)?.name||'a Warrior Lv3'}.`);}
+function custom_nanaseSummon(state, playerIdx) {
+  specialSummonFromHandByPredicate(state, playerIdx, card => card.cardType === 'Catalyst' && card.level <= 3 && cardHasKind(card,'Warrior'), 'Nanase');
+}
 function custom_kuonSwitch(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(Boolean);if(oz<0){addLog(state,'Effect Script: Kuon — no opponent Catalyst.');return;}const slot=opp.catalysts[oz];slot.position=slot.position==='atk'?'cp':'atk';addLog(state,`Effect Script: Kuon switched ${getCard(slot.cardId)?.name||'a Catalyst'} to ${slot.position.toUpperCase()}.`);}
 function custom_gagaShield(state,pi){const p=state.players[pi];const z=p.catalysts.findIndex(s=>s&&cardNameHas(getCard(s.cardId)||{},'gagamaru'));if(z>=0){p.catalysts[z]._gagaShieldThisTurn=true;addLog(state,'Effect Script: Gagamaru negates the next attack targeting an ally this Battle Phase.');}}
 function custom_tokimitsuSummon(state,pi){const opp=state.players[1-pi];const oz=opp.catalysts.findIndex(s=>s&&Number(getCard(s.cardId)?.cp||0)<Number(getCard(opp.catalysts[opp.catalysts.findIndex(Boolean)]?.cardId)?.cp||999));if(oz>=0){sendDestroyedCatalystToVoid(state, 1 - pi, oz);state.players[pi].kills++;addLog(state,`Effect Script: Tokimitsu destroyed the opponent's lowest CP Catalyst. +1 Kill.`);checkWinConditions(state);}}
@@ -7195,7 +7491,9 @@ function custom_minBoost(state,pi){const z=state.players[pi].catalysts.findIndex
 // DBZ
 function custom_ss4VegetaRitual(state,pi){const p=state.players[pi];const bi=p.hand.findIndex(id=>cardNameHas(getCard(id)||{},'vegeta - super saiyan'));if(bi<0){addLog(state,'Effect Script: SS4 Vegeta needs Vegeta SS in hand to activate.');return;}const[sId]=p.hand.splice(bi,1);p.void.push(sId);const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}addLog(state,'Effect Script: Vegeta SS4 Special Spawned via Vegeta SS sacrifice.');}
 function custom_ss4GokuRitual(state,pi){const p=state.players[pi];const bi=p.hand.findIndex(id=>cardNameHas(getCard(id)||{},'goku - super saiyan'));if(bi<0){addLog(state,'Effect Script: SS4 Goku needs Goku SS in hand to activate.');return;}const[sId]=p.hand.splice(bi,1);p.void.push(sId);addLog(state,'Effect Script: Goku SS4 Special Spawned via Goku SS sacrifice.');}
-function custom_saiyanFury(state,pi){const p=state.players[pi];const si=p.void.findIndex(id=>cardNameHas(getCard(id)||{},'saiyan'));if(si<0){addLog(state,'Effect Script: Saiyan Fury — no Saiyan in Void.');return;}const[sId]=p.void.splice(si,1);const ez=getFirstEmptyCatalystZone(state,pi);if(ez<0){addLog(state,'Effect Script: No empty zone.');return;}p.catalysts[ez]={cardId:sId,position:'atk',faceDown:false,attackedThisTurn:false,atkMod:0,cpMod:0,extraAttackThisTurn:0,cannotAttackThisTurn:false};registerSpecialSummon(state,pi,'Saiyan Fury',ez);addLog(state,`Effect Script: Saiyan Fury revived ${getCard(sId)?.name||'a Saiyan'} after opponent destroyed one.`);}
+function custom_saiyanFury(state, playerIdx) {
+  specialSummonFromVoidByPredicate(state, playerIdx, card => cardNameHas(card,'Saiyan'), 'Saiyan Fury');
+}
 function custom_youngGohanSSCond(state,pi){const p=state.players[pi];if(p.catalysts.filter(Boolean).length>1){addLog(state,'Effect Script: Young Gohan SS — field must be empty.');return;}addLog(state,'Effect Script: Young Gohan SS condition met (sole Catalyst).');}
 function custom_krillinSearch(state,pi){const found=addCardToHandFromDeckByPredicate(state,pi,c=>cardNameHas(c,'android'));if(found)addLog(state,`Effect Script: Krillin searched ${found.name} after inflicting damage.`);}
 function custom_majinBuuSummon(state,pi){const opp=state.players[1-pi];for(let i=0;i<5;i++){if(opp.catalysts[i]&&opp.catalysts[i].faceDown){sendDestroyedCatalystToVoid(state, 1 - pi, i);state.players[pi].kills++;}}addLog(state,'Effect Script: Majin Buu destroyed all face-down Catalysts on opponent field.');checkWinConditions(state);}
@@ -8580,21 +8878,10 @@ function p55_chezaProtect(state) {
   }
 }
 
-function p55_quentSummon(state, playerIdx, zoneIdx) {
-  const p = state.players[playerIdx];
-  const blueIdx = p.hand.findIndex(id => /blue.*wolf mode/i.test(getCard(id)?.name || ''));
-  if (blueIdx >= 0) {
-    const emptyZone = getFirstEmptyCatalystZone(state, playerIdx);
-    if (emptyZone >= 0) {
-      const blueId = p.hand.splice(blueIdx, 1)[0];
-      p.catalysts[emptyZone] = { cardId:blueId, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
-      registerSpecialSummon(state, playerIdx, 'Quent Yaiden', emptyZone);
-      addLog(state, `Effect Script: Quent Yaiden Special Spawned ${getCard(blueId)?.name || 'Blue - Wolf Mode'} from hand.`);
-    }
-  }
+function p55_quentSummon(state, playerIdx) {
+  specialSummonFromHandByPredicate(state, playerIdx, card => /blue.*wolf mode/i.test(card.name), 'Quent Yaiden');
 }
 
-// ─── CBB handlers ───────────────────────────────────────────────────
 function p55_fayeFlip(state, playerIdx, zoneIdx) {
   const slot = state.players[playerIdx].catalysts[zoneIdx];
   if (!slot) return;
@@ -8623,22 +8910,13 @@ function p55_kySelfDebuff(state, playerIdx, zoneIdx) {
   addLog(state, 'Effect Script: Ky Kiske lost 100 Pressure after destroying a Catalyst.');
 }
 
-function p55_mayFlip(state, playerIdx, zoneIdx) {
-  const p = state.players[playerIdx];
-  const johnnySrc = p.hand.findIndex(id => /^johnny$/i.test(getCard(id)?.name || ''));
-  if (johnnySrc >= 0) {
-    const jId = p.hand.splice(johnnySrc, 1)[0];
-    const emptyZone = getFirstEmptyCatalystZone(state, playerIdx);
-    if (emptyZone >= 0) {
-      p.catalysts[emptyZone] = { cardId:jId, position:'atk', faceDown:false, attackedThisTurn:false, atkMod:0, cpMod:0, extraAttackThisTurn:0, cannotAttackThisTurn:false };
-      registerSpecialSummon(state, playerIdx, 'May (flip)', emptyZone);
-      addLog(state, `Effect Script: May's flip spawned Johnny from hand.`);
-    }
-  } else {
-    // Try deck
-    const res = specialSummonFromDeckByPredicate(state, playerIdx, c => /^johnny$/i.test(c.name || ''), 'May (flip)');
-    if (res.ok) addLog(state, 'Effect Script: May\'s flip spawned Johnny from the Deck.');
-    else { const rv = specialSummonFromVoidByPredicate(state, playerIdx, c => /^johnny$/i.test(c.name || ''), 'May (flip)'); if(rv.ok) addLog(state,'Effect Script: May\'s flip spawned Johnny from the Void.'); }
+function p55_mayFlip(state, playerIdx) {
+  const {hand, deck, void:grave} = state.players[playerIdx];
+  for (const pile of [hand, deck, grave]) {
+    const index = pile.findIndex(id => /^johnny$/i.test(getCard(id)?.name || ''));
+    if (index < 0) continue;
+    specialSummonFromPile(state, playerIdx, pile, index, 'May (Flip)');
+    break;
   }
 }
 

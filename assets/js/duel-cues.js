@@ -6,6 +6,7 @@
   function cueText({type, seat, amount, zone, targetSeat}) {
     const prefix = `P${seat + 1} · `;
     if (type === 'damage') return prefix + `−${amount.toLocaleString()} Chi`;
+    if (type === 'specialSpawn') return prefix + `Special Spawns ${amount}/${window.CTF_CONFIG?.game?.shotgun?.maxSpecialSummonsPerTurn ?? 5}`;
     if (type === 'rescue') return prefix + 'Catalyst Rescued';
     if (type === 'destroyTrick') {
       const target = zone === -1 ? 'Field' : `T${zone + 1}`;

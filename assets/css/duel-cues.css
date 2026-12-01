@@ -61,6 +61,7 @@
 
 [data-duel-cue="damage"] { --cue-accent: #ff8275; }
 [data-duel-cue="spawn"] { --cue-accent: #a5e99d; }
+[data-duel-cue="specialSpawn"] { --cue-accent: #8ce3ff; }
 [data-duel-cue="destroy"] { --cue-accent: #ff9b57; }
 [data-duel-cue="kill"] { --cue-accent: #ffd374; }
 [data-duel-cue="extraction"] { --cue-accent: #e2b1ff; }

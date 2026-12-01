@@ -21,7 +21,11 @@ const refereeRules = new Script(`
     advancePhase, handleDrawPhaseClick, normalSummon, setCatalyst, setTrick,
     declareAttack, passChain, queueConcealedResponse, endPhaseAction,
     discardForHandLimit, changeCatalystPositionInResolution, getCatalystPositionChangeError, finishDuel,
-    placeLibraScale, libraSummon, fusionSummon, activatePalmTrick,
+    placeLibraScale, libraSummon, fusionSummon, fusionSummonDetailed, getAvailableFusionSummons,
+    getEligibleLibraHandIndices, activatePalmTrick,
+    getAnmChoice, getAnmChoiceSeat, resolveAnmChoice, getAnmPalmOptions, getAnmActionOptions,
+    activateToolboxIgnition, activateRoadToGreatnessSearch, activateAceCopyAbility, activateUltimatePrice,
+    specialSummonSerpent, getLegalAttackTargets, getRespondableQuickPalms, queueQuickPalmResponse, getChosenOneOptions,
     activateSetPalmTrick, activateSetFieldTrick, getEligibleCatalysts,
     getEligibleBoxTargets, getRespondableTricks, getEffectivePressure,
     getEffectiveCounterPressure, canNormalSummon
@@ -56,8 +60,9 @@ export function viewForSeat(state, seat, revision, events, rules) {
     turn:state.turn,
     phase:state.phaseName,
     activeSeat:state.activePlayer,
-    prioritySeat:state.waitingForResponse ? state.currentResponder : state.activePlayer,
+    prioritySeat:state.waitingForResponse ? state.currentResponder : (rules?.getAnmChoiceSeat(state) ?? state.activePlayer),
     waitingForResponse:state.waitingForResponse,
+    effectChoice:rules?.getAnmChoice(state,seat) ?? null,
     pendingDiscard:state.pendingDiscard?.playerIdx === seat,
     discardRemaining:state.pendingDiscard?.remaining ?? 0,
     drawResolved:!!state.players[seat]._drawPhaseResolved,
@@ -69,6 +74,7 @@ export function viewForSeat(state, seat, revision, events, rules) {
       chi:player.chi,
       kills:player.kills,
       captures:player.captures,
+      specialSummonCount:player.specialSummonCount ?? 0,
       extractions:player.extractions,
       handCount:player.hand.length,
       deckCount:player.deck.length,
@@ -94,7 +100,33 @@ const validZones = values => Array.isArray(values) && values.length <= 5 &&
   values.every(zone) && new Set(values).size === values.length;
 const reject = () => ({ ok:false });
 
+function allowedPalmChoice(rules, state, seat, cardId, manual) {
+  const options = rules.getAnmPalmOptions(state,seat,cardId);
+  if (!options) return manual === undefined;
+  if (!manual || typeof manual !== 'object' || Array.isArray(manual)) return false;
+  if (options.kind === 'equip') return Object.keys(manual).length === 1 && options.zones.includes(manual.targetZone);
+  if (manual.mode === 'revive') return Object.keys(manual).length === 2 && options.revive.includes(manual.voidIdx);
+  return manual.mode === 'double' && Object.keys(manual).length === 1 && options.double;
+}
+
 const commands = new Map([
+  ['resolveAnmChoice', (rules,state,seat,action) => rules.resolveAnmChoice(state,seat,action.value)],
+  ['toolboxIgnition', (rules,state,seat,action) => handIndex(state,seat,action.handIdx)
+    ? rules.activateToolboxIgnition(state,seat,action.handIdx) : reject()],
+  ['activateUltimatePrice', (rules,state,seat,action) => zone(action.zone)
+    ? rules.activateUltimatePrice(state,seat,action.zone) : reject()],
+  ['activateRoadToGreatness', (rules,state,seat,action) => {
+    if (action.source === 'deck') return rules.activateRoadToGreatnessSearch(state,seat,{source:'deck'});
+    if (action.source === 'void' && index(action.index,state.players[seat].void.length)) {
+      return rules.activateRoadToGreatnessSearch(state,seat,{source:'void',idx:action.index});
+    }
+    return reject();
+  }],
+  ['activateAceCopy', (rules,state,seat,action) => [0,1].includes(action.targetSeat) && zone(action.targetZone)
+    ? rules.activateAceCopyAbility(state,seat,action.targetSeat,action.targetZone) : reject()],
+  ['specialSummonSerpent',(rules,state,seat,action) => zone(action.zone) && handIndex(state,seat,action.handIdx) &&
+    Array.isArray(action.voidIdxs) && action.voidIdxs.length === 4 && action.voidIdxs.every(i=>index(i,state.players[seat].void.length))
+    ? rules.specialSummonSerpent(state,seat,action.handIdx,action.zone,action.voidIdxs) : reject()],
   ['advancePhase', (rules, state) => rules.advancePhase(state) ?? { ok:true }],
   ['drawPhaseClick', (rules, state) => rules.handleDrawPhaseClick(state)],
   ['normalSummon', (rules, state, seat, action) => {
@@ -104,14 +136,14 @@ const commands = new Map([
   }],
   ['setCatalyst', (rules, state, seat, action) => handIndex(state, seat, action.handIdx) && zone(action.zone)
     ? rules.setCatalyst(state, seat, action.handIdx, action.zone) : reject()],
-  ['setTrick', (rules, state, seat, action) => handIndex(state, seat, action.handIdx) && zone(action.zone)
+  ['setTrick', (rules, state, seat, action) => handIndex(state, seat, action.handIdx) && (zone(action.zone) || action.zone === -1)
     ? rules.setTrick(state, seat, action.handIdx, action.zone) : reject()],
   ['activatePalmTrick', (rules, state, seat, action) => state.phaseName === 'action' &&
-    handIndex(state, seat, action.handIdx) && action.manual === undefined
-    ? rules.activatePalmTrick(state, seat, action.handIdx) : reject()],
+    handIndex(state, seat, action.handIdx) && allowedPalmChoice(rules,state,seat,state.players[seat].hand[action.handIdx],action.manual)
+    ? rules.activatePalmTrick(state, seat, action.handIdx,action.manual) : reject()],
   ['activateSetPalmTrick', (rules, state, seat, action) => state.phaseName === 'action' &&
-    zone(action.zone) && action.manual === undefined
-    ? rules.activateSetPalmTrick(state, seat, action.zone) : reject()],
+    zone(action.zone) && allowedPalmChoice(rules,state,seat,state.players[seat].tricks[action.zone]?.cardId,action.manual)
+    ? rules.activateSetPalmTrick(state, seat, action.zone,action.manual) : reject()],
   ['activateSetFieldTrick', (rules, state, seat) => state.phaseName === 'action'
     ? rules.activateSetFieldTrick(state, seat) : reject()],
   ['placeLibraScale', (rules, state, seat, action) => state.phaseName === 'action' &&
@@ -126,12 +158,28 @@ const commands = new Map([
   ['fusionSummon', (rules, state, seat, action) => state.phaseName === 'action' && zone(action.zone) &&
     index(action.fusionDeckIdx, state.players[seat].fusionDeck.length)
     ? rules.fusionSummon(state, seat, action.fusionDeckIdx, action.zone) : reject()],
+  ['fusionSummonDetailed', (rules, state, seat, action) => zone(action.zone) &&
+    index(action.fusionDeckIdx, state.players[seat].fusionDeck.length) &&
+    Array.isArray(action.fieldIdxs) && action.fieldIdxs.length <= 5 && action.fieldIdxs.every(zone) &&
+    Array.isArray(action.handIdxs) && action.handIdxs.length <= 6 && action.handIdxs.every(i => handIndex(state,seat,i)) &&
+    ['rfg','void'].includes(action.removeMode) &&
+    (action.destinHandIdx === -1 || handIndex(state,seat,action.destinHandIdx))
+    ? rules.fusionSummonDetailed(state,seat,action.fusionDeckIdx,action.zone,action.fieldIdxs,action.handIdxs,
+      action.removeMode,{destin:{handIdx:action.destinHandIdx}}) : reject()],
   ['attack', (rules, state, seat, action) => zone(action.attackerZone) &&
     (zone(action.defenderZone) || action.defenderZone === -1)
     ? rules.declareAttack(state, seat, action.attackerZone, 1 - seat, action.defenderZone) : reject()],
   ['passChain', (rules, state, seat) => rules.passChain(state, seat)],
-  ['queueConcealedResponse', (rules, state, seat, action) => zone(action.zone) && action.manual === undefined
-    ? rules.queueConcealedResponse(state, seat, action.zone) : reject()],
+  ['queueQuickPalmResponse',(rules,state,seat,action)=>handIndex(state,seat,action.handIdx)
+    ? rules.queueQuickPalmResponse(state,seat,action.handIdx) : reject()],
+  ['queueConcealedResponse', (rules,state,seat,action) => {
+    if (!zone(action.zone)) return reject();
+    const options = rules.getChosenOneOptions(state,seat,action.zone);
+    if (!options) return action.manual === undefined ? rules.queueConcealedResponse(state,seat,action.zone) : reject();
+    const cardId = action.manual?.choiceCardId;
+    if (!options.some(option=>option.value===cardId)) return reject();
+    return rules.queueConcealedResponse(state,seat,action.zone,{choiceCardId:cardId});
+  }],
   ['resolutionFlipPosition', (rules, state, seat, action) => zone(action.zoneIdx)
     ? rules.changeCatalystPositionInResolution(state, seat, action.zoneIdx) : reject()],
   ['endPhaseAction', (rules, state, seat, action) => {
@@ -227,13 +275,28 @@ export class PrivateDuel {
     if (!state) return null;
     const view = viewForSeat(state, seat, this.#revision, this.#events, this.#rules);
     const ownPriority = view.prioritySeat === seat && !view.result;
+    const spawnPriority = ownPriority && view.phase === 'action' && !view.waitingForResponse && !view.pendingDiscard && !view.effectChoice;
+    const player = state.players[seat];
     view.choices = {
+      anm:ownPriority && !view.effectChoice && !view.waitingForResponse && !view.pendingDiscard &&
+          ['action','ignition'].includes(view.phase) ? this.#rules.getAnmActionOptions(state,seat) : null,
+      palmHand:spawnPriority ? player.hand.map(id=>this.#rules.getAnmPalmOptions(state,seat,id)) : [],
+      palmSet:spawnPriority ? player.tricks.map(slot=>slot?.faceDown ? this.#rules.getAnmPalmOptions(state,seat,slot.cardId) : null) : [],
+      attacks:ownPriority && view.phase === 'battle' && !view.waitingForResponse && !view.effectChoice
+        ? player.catalysts.map((slot,zone) => slot && !slot.attackedThisTurn ? this.#rules.getLegalAttackTargets(state,seat,zone) : []) : [],
+      libraHand:spawnPriority ? Array.from(this.#rules.getEligibleLibraHandIndices(state,seat)) : [],
+      fusions:spawnPriority ? Array.from(this.#rules.getAvailableFusionSummons(state,seat,true), plan => ({
+        fusionDeckIdx:plan.fusionDeckIdx, fieldIdxs:Array.from(plan.fieldIdxs), handIdxs:Array.from(plan.handIdxs),
+        zones:Array.from(plan.zones), removeMode:plan.removeMode
+      })) : [],
       normalSpawn:ownPriority && this.#rules.canNormalSummon(state,seat),
       positionChanges:ownPriority && view.phase === 'resolution'
         ? Array.from(state.players[seat].catalysts.keys()).filter(zone => !this.#rules.getCatalystPositionChangeError(state,seat,zone)) : [],
       payWith:ownPriority && view.phase === 'end' ? Array.from(this.#rules.getEligibleCatalysts(state,seat)) : [],
       extract:ownPriority && view.phase === 'end' ? Array.from(this.#rules.getEligibleBoxTargets(state,seat,'extraction')) : [],
       rescue:ownPriority && view.phase === 'end' ? Array.from(this.#rules.getEligibleBoxTargets(state,seat,'rescue')) : [],
+      chosenOne:ownPriority && view.waitingForResponse ? player.tricks.map((_,zone)=>this.#rules.getChosenOneOptions(state,seat,zone)) : [],
+      quickPalms:ownPriority && view.waitingForResponse ? Array.from(this.#rules.getRespondableQuickPalms(state,seat)) : [],
       counters:ownPriority && view.waitingForResponse
         ? Array.from(this.#rules.getRespondableTricks(state,seat), option => option.zone) : []
     };
@@ -251,9 +314,12 @@ export class PrivateDuel {
     }
     const state = this.#state;
     if (action.type !== 'concede') {
-      const hasPriority = state.waitingForResponse ? seat === state.currentResponder : seat === state.activePlayer;
-      const response = action.type === 'passChain' || action.type === 'queueConcealedResponse';
-      if (!hasPriority || response !== state.waitingForResponse ||
+      const effectSeat = this.#rules.getAnmChoiceSeat(state);
+      const priority = state.waitingForResponse ? state.currentResponder : (effectSeat ?? state.activePlayer);
+      const response = ['passChain','queueConcealedResponse','queueQuickPalmResponse'].includes(action.type);
+      const effect = action.type === 'resolveAnmChoice';
+      if (seat !== priority || response !== state.waitingForResponse ||
+          ((effectSeat !== null) !== effect) ||
           (!!state.pendingDiscard !== (action.type === 'discardForHandLimit'))) {
         return { status:400, body:{ error:'This command is unavailable in the current window.' } };
       }

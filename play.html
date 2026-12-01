@@ -776,7 +776,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <link rel="stylesheet" href="assets/css/site-theme.css">
 <link rel="stylesheet" href="assets/css/friend-duel.css">
 <link rel="stylesheet" href="assets/css/browser-game.css">
-<link rel="stylesheet" href="assets/css/duel-cues.css?v=turn-cues-20261130">
+<link rel="stylesheet" href="assets/css/duel-cues.css?v=anm-effects-20261130">
 </head>
 <body>
 
@@ -975,6 +975,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <div class="score-bar opp">
 <span>P<span id="opp-num">2</span> · <span id="opp-deck-name">Starter Deck</span></span>
 <span>CHI: <span class="chi-val chi-opp" id="opp-chi" data-ctf="ui.startingChi">10,000</span></span>
+<span id="opp-special-spawns">Special Spawns 0/5</span>
 <span class="score-stat">Kills: <strong id="opp-kills">0</strong></span>
 <span class="score-stat">Capt: <strong id="opp-captures">0</strong></span>
 <span class="score-stat">Ext: <strong id="opp-extractions">0</strong></span>
@@ -1043,6 +1044,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <div class="score-bar me">
 <span>P<span id="my-num">1</span> · <span id="my-deck-name">Starter Deck</span></span>
 <span>CHI: <span class="chi-val chi-me" id="my-chi" data-ctf="ui.startingChi">10,000</span></span>
+<span id="my-special-spawns">Special Spawns 0/5</span>
 <span class="score-stat">Kills: <strong id="my-kills">0</strong></span>
 <span class="score-stat">Capt: <strong id="my-captures">0</strong></span>
 <span class="score-stat">Ext: <strong id="my-extractions">0</strong></span>
@@ -1329,7 +1331,7 @@ body.ctf-nav-pad { padding-top: 0; }
 <script src="assets/js/zf1-tutorial-data.js?v=zf1-lessons-2026-09-25"></script>
 <script src="assets/js/deck-utils.js"></script>
 <script src="assets/js/starter-decks-2026-08-25.js"></script>
-<script src="assets/js/engine.js?v=turn-cues-20261130"></script>
+<script src="assets/js/engine.js?v=anm-effects-20261130"></script>
 <script src="assets/js/friend-network.js"></script>
 <script src="assets/js/card-playability-manifest.js"></script>
 <!-- v3.2: VS-CPU brain + inline tutorial coach. Load AFTER engine.js (which
@@ -1337,12 +1339,12 @@ body.ctf-nav-pad { padding-top: 0; }
      (which references CTF_AI / CTF_COACH on startup). -->
 <script src="assets/js/ai_opponent.js"></script>
 <script src="assets/js/tutorial_coach.js"></script>
-<script src="assets/js/cpu-browser.js"></script>
+<script src="assets/js/cpu-browser.js?v=anm-effects-20261130"></script>
 <script src="assets/js/forge-practice.js"></script>
-<script src="assets/js/duel-cues.js?v=turn-cues-20261130"></script>
+<script src="assets/js/duel-cues.js?v=anm-effects-20261130"></script>
 <script src="assets/js/ctf-profile.js?v=player-profile-1"></script>
-<script src="play_inline.js?v=beta-copy-20261130"></script>
-<script src="assets/js/friend-duel.js?v=turn-cues-20261130"></script>
+<script src="play_inline.js?v=anm-effects-20261130"></script>
+<script src="assets/js/friend-duel.js?v=anm-effects-20261130"></script>
 
 <div id="duel-display-status" class="duel-display-status" role="status" hidden></div>
 <script src="assets/js/browser-app.js"></script>
