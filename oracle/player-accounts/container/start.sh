@@ -18,6 +18,26 @@ if ! flock -n 9; then
     exit 1
 fi
 
+set +x
+load_secret_file() {
+    local name=$1
+    local file_name=${name}_FILE
+    local source=${!file_name:-}
+    if [[ -z $source ]]; then
+        return
+    fi
+    if [[ -n ${!name:-} || ! -f $source || ! -r $source ]]; then
+        printf 'Set only one source for %s and ensure its mounted file is readable.\n' "$name" >&2
+        exit 1
+    fi
+    local value
+    value=$(<"$source")
+    export "$name=$value"
+}
+load_secret_file CTF_ACCOUNTS_SECRET
+load_secret_file CTF_ACCOUNTS_GITHUB_CLIENT_SECRET
+
+python container/restore.py
 python container/preflight.py
 python container/configure_site.py "$CTF_SITE_ROOT" "$CTF_ACCOUNTS_HOST"
 caddy validate --config container/Caddyfile --adapter caddyfile

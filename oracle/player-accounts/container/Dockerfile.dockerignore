@@ -32,6 +32,7 @@
 !/oracle/player-accounts/container/Caddyfile
 !/oracle/player-accounts/container/configure_site.py
 !/oracle/player-accounts/container/preflight.py
+!/oracle/player-accounts/container/restore.py
 !/oracle/player-accounts/container/start.sh
 **/__pycache__
 **/.git
