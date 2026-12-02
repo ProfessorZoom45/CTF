@@ -1,32 +1,42 @@
-(function(){
-  var nav = document.querySelector('nav.ctf-unified');
-  if(!nav) return;
-  var btn = nav.querySelector('.menu-toggle');
-  var list = nav.querySelector('.nav-links');
-  if(!btn || !list) return;
-  function close(){
-    list.classList.remove('open');
-    btn.setAttribute('aria-expanded','false');
-    document.body.classList.remove('ctf-nav-open');
+(function () {
+  const initialized = new WeakSet();
+
+  function init(nav = document.querySelector('nav.ctf-unified')) {
+    if (!nav || initialized.has(nav)) return;
+    const button = nav.querySelector('.menu-toggle');
+    const list = nav.querySelector('.nav-links');
+    if (!button || !list) return;
+    initialized.add(nav);
+
+    function setOpen(open) {
+      list.classList.toggle('open', open);
+      button.setAttribute('aria-expanded', String(open));
+      document.body.classList.toggle('ctf-nav-open', open);
+    }
+
+    button.addEventListener('click', () => setOpen(!list.classList.contains('open')));
+    list.addEventListener('click', event => {
+      if (event.target.closest('a')) setOpen(false);
+    });
+    document.addEventListener('click', event => {
+      if (list.classList.contains('open') && !nav.contains(event.target)) setOpen(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !list.classList.contains('open')) return;
+      setOpen(false);
+      if (nav.contains(document.activeElement)) button.focus();
+    });
+    function closeIfHidden() {
+      if (list.classList.contains('open') && !button.getClientRects().length) setOpen(false);
+    }
+
+    if ('ResizeObserver' in window) {
+      new ResizeObserver(closeIfHidden).observe(button);
+    } else {
+      window.addEventListener('resize', closeIfHidden);
+    }
   }
-  function toggle(){
-    var open = list.classList.toggle('open');
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    document.body.classList.toggle('ctf-nav-open', open);
-  }
-  btn.addEventListener('click', function(e){ e.stopPropagation(); toggle(); });
-  list.addEventListener('click', function(e){
-    if(e.target.tagName === 'A') close();
-  });
-  document.addEventListener('click', function(e){
-    if(!list.classList.contains('open')) return;
-    if(nav.contains(e.target)) return;
-    close();
-  });
-  document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape') close();
-  });
-  window.addEventListener('resize', function(){
-    if(window.innerWidth > 860) close();
-  });
+
+  window.CTF_INIT_NAV = init;
+  init();
 })();

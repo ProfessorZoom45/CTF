@@ -1,6 +1,6 @@
 /* Keep the board and its controls reachable on short desktop windows. */
 @media (min-width:901px) {
-  #game { height:calc(100dvh - 62px); grid-template-columns:minmax(0,1fr) 310px; grid-template-rows:minmax(0,1fr); }
+  #game { height:calc(100vh - var(--duel-nav-height)); height:calc(100dvh - var(--duel-nav-height)); grid-template-columns:minmax(0,1fr) 310px; grid-template-rows:minmax(0,1fr); }
   .board { min-height:0; overflow-y:auto; }
   .sidebar { height:100%; max-height:none; overflow-y:auto; border-left:1px solid rgba(255,106,0,.15); }
   .field { min-height:112px; }
@@ -394,7 +394,7 @@ body.compact-zones #game .ctf-playmat { --playmat-width-limit: 23rem; }
 #tutorial-panel .tutorial-lesson-link[aria-current] { border-color: #df995d; color: #fff2da; opacity: 1; }
 
 /* Display options */
-body[data-ctf-page='play'] { --duel-nav-height: 68px; }
+body[data-ctf-page='play'] { --duel-nav-height: var(--ctf-header-height); }
 .duel-display-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
 .duel-local-display { padding: .35rem .5rem; order: -2; }
 .duel-local-display .act-btn { flex: 1 1 auto; width: auto; margin: 0; text-align: center; }

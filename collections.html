@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="assets/css/background-music.css">
 <script defer src="assets/js/background-music.js"></script>
 </head>
-<body>
+<body data-ctf-page="collections">
 <nav><div class="nav-inner"><a class="brand" href="index.html">Carry The <span>Flame</span></a><ul class="nav-links"><li><a href="index.html">Home</a></li><li><a href="rules.html">Rules</a></li><li><a href="play.html?guided=1">Learn to Play</a></li><li><a href="https://discord.gg/cKj3ayt2Mp">Join Our Discord</a></li><li><a href="glossary.html">Glossary</a></li></ul></div></nav>
 <main>
   <section class="hero"><div><h1>Card Collections</h1><p>Find sets by series or card name. Open a set in the Deck Workshop to see its cards and add them to a deck.</p></div><img src="assets/img/carry-the-flame-horizontal.png" alt="Carry The Flame"></section>
@@ -65,6 +65,7 @@ function render(){
 document.getElementById('search').addEventListener('input',render);document.querySelectorAll('.filter').forEach(button=>button.addEventListener('click',()=>{activeKind=button.dataset.kind;document.querySelectorAll('.filter').forEach(item=>item.classList.toggle('active',item===button));render()}));render();
 </script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('service-worker.js').catch(()=>{}));}</script>
+<script src="assets/js/ctf-unified-nav.js"></script>
 <script src="assets/js/browser-app.js"></script>
 </body>
 </html>

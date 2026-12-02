@@ -42,7 +42,7 @@ nav{position:fixed;top:0;left:0;width:100%;z-index:1000;background:rgba(13,13,13
 .menu-toggle{display:none;background:none;border:none;color:var(--flame);font-size:1.3rem;cursor:pointer}
 
 /* Layout */
-.builder{display:grid;grid-template-columns:340px 1fr;gap:0;margin-top:48px;height:calc(100vh - 48px)}
+.builder{display:grid;grid-template-columns:340px minmax(0,1fr);gap:0;margin-top:var(--ctf-header-height);height:calc(100vh - var(--ctf-header-height));height:calc(100dvh - var(--ctf-header-height))}
 
 /* Left panel — card pool */
 .pool{background:rgba(18,12,8,.82);border-right:1px solid rgba(255,106,0,.16);display:flex;flex-direction:column;overflow:hidden;backdrop-filter:blur(7px)}
@@ -369,40 +369,7 @@ body.ctf-nav-pad { padding-top: 0; }
     </ul>
   </div>
 </nav>
-<script>
-(function(){
-  var nav = document.querySelector('nav.ctf-unified');
-  if(!nav) return;
-  var btn = nav.querySelector('.menu-toggle');
-  var list = nav.querySelector('.nav-links');
-  if(!btn || !list) return;
-  function close(){
-    list.classList.remove('open');
-    btn.setAttribute('aria-expanded','false');
-    document.body.classList.remove('ctf-nav-open');
-  }
-  function toggle(){
-    var open = list.classList.toggle('open');
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    document.body.classList.toggle('ctf-nav-open', open);
-  }
-  btn.addEventListener('click', function(e){ e.stopPropagation(); toggle(); });
-  list.addEventListener('click', function(e){
-    if(e.target.tagName === 'A') close();
-  });
-  document.addEventListener('click', function(e){
-    if(!list.classList.contains('open')) return;
-    if(nav.contains(e.target)) return;
-    close();
-  });
-  document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape') close();
-  });
-  window.addEventListener('resize', function(){
-    if(window.innerWidth > 860) close();
-  });
-})();
-</script>
+<script src="assets/js/ctf-unified-nav.js" defer></script>
 <div class="builder">
 <!-- LEFT — CARD POOL -->
 <div class="pool">

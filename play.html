@@ -40,7 +40,8 @@ body.board-clarity .field-card{box-shadow:0 0 0 1px rgba(255,255,255,.06) inset}
 body.board-clarity .field-card.face-down::after{content:'SET';position:absolute;top:4px;right:4px;font-family:var(--font-mono);font-size:.44rem;letter-spacing:.5px;background:rgba(0,0,0,.7);padding:1px 4px;border:1px solid rgba(255,255,255,.12);color:var(--cream)}
 
 /* ═══ LOBBY ═══ */
-#lobby{display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;gap:1.1rem;padding:1.5rem;overflow-y:auto}
+#lobby{display:flex;align-items:center;justify-content:flex-start;justify-content:safe center;height:calc(100vh - var(--ctf-header-height));height:calc(100dvh - var(--ctf-header-height));flex-direction:column;gap:1.1rem;padding:1.5rem;overflow-y:auto}
+#lobby > *{flex-shrink:0}
 .lobby-title{font-family:var(--font-display);font-size:clamp(2rem,6vw,4rem);letter-spacing:3px;text-transform:uppercase;color:var(--flame);text-align:center}
 .lobby-sub{color:var(--cream);text-align:center;font-size:.95rem;max-width:500px}
 .lobby-box{background:var(--coal-light);border:1px solid rgba(255,106,0,.15);padding:1.5rem;width:100%;max-width:420px}
@@ -432,8 +433,8 @@ body.compact-zones .field-card{width:36px;height:44px}
 
 @media(max-width:480px){
 html,body{overflow:auto}
-#lobby{height:auto;min-height:100vh;padding:1rem}
-#game{height:auto;min-height:100vh}
+#lobby{height:auto;min-height:calc(100vh - var(--ctf-header-height));min-height:calc(100dvh - var(--ctf-header-height));padding:1rem}
+#game{height:auto;min-height:calc(100vh - var(--duel-nav-height));min-height:calc(100dvh - var(--duel-nav-height))}
 .board{overflow:auto}
 .score-bar{font-size:.6rem;padding:4px 6px}
 .chi-val{font-size:1.05rem}
@@ -473,7 +474,6 @@ nav.ctf-top-nav,body > nav:first-of-type{position:fixed;top:0;left:0;width:100%;
   .menu-toggle{display:block}
 }
 @media(prefers-reduced-motion:reduce){.nav-torch animate{display:none}}
-body{padding-top:62px}
 /* torch icon inside hamburger toggle */
 .menu-toggle,.mt{display:none;padding:.2rem .3rem}
 .mt-torch{width:20px;height:36px;display:block;overflow:visible;filter:drop-shadow(0 0 4px rgba(255,106,0,.35)) drop-shadow(0 0 10px rgba(255,70,0,.15))}
@@ -775,12 +775,12 @@ body.ctf-nav-pad { padding-top: 0; }
 
 <link rel="stylesheet" href="assets/css/site-theme.css">
 <link rel="stylesheet" href="assets/css/friend-duel.css">
-<link rel="stylesheet" href="assets/css/browser-game.css?v=libra-zones-20261201">
+<link rel="stylesheet" href="assets/css/browser-game.css?v=header-layout-20261202">
 <link rel="stylesheet" href="assets/css/duel-cues.css?v=libra-zones-20261201">
 <link rel="stylesheet" href="assets/css/background-music.css">
 <script defer src="assets/js/background-music.js"></script>
 </head>
-<body>
+<body data-ctf-page="play">
 
 <!-- END PHASE MODAL (3 sacrificial choices + End Turn below) -->
 <div class="epm-overlay" id="end-phase-modal" aria-hidden="true" role="dialog" aria-labelledby="epm-title" aria-describedby="epm-sub">
@@ -828,40 +828,7 @@ body.ctf-nav-pad { padding-top: 0; }
     </ul>
   </div>
 </nav>
-<script>
-(function(){
-  var nav = document.querySelector('nav.ctf-unified');
-  if(!nav) return;
-  var btn = nav.querySelector('.menu-toggle');
-  var list = nav.querySelector('.nav-links');
-  if(!btn || !list) return;
-  function close(){
-    list.classList.remove('open');
-    btn.setAttribute('aria-expanded','false');
-    document.body.classList.remove('ctf-nav-open');
-  }
-  function toggle(){
-    var open = list.classList.toggle('open');
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    document.body.classList.toggle('ctf-nav-open', open);
-  }
-  btn.addEventListener('click', function(e){ e.stopPropagation(); toggle(); });
-  list.addEventListener('click', function(e){
-    if(e.target.tagName === 'A') close();
-  });
-  document.addEventListener('click', function(e){
-    if(!list.classList.contains('open')) return;
-    if(nav.contains(e.target)) return;
-    close();
-  });
-  document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape') close();
-  });
-  window.addEventListener('resize', function(){
-    if(window.innerWidth > 860) close();
-  });
-})();
-</script>
+<script src="assets/js/ctf-unified-nav.js" defer></script>
 <!-- ═══ LOBBY ═══ -->
 <div id="lobby">
 <a href="index.html" style="font-family:var(--font-label);font-size:.8rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--ash);margin-bottom:.5rem;display:inline-block">← Back to Home</a>

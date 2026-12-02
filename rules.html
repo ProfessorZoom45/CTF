@@ -39,7 +39,7 @@ nav{position:fixed;top:0;left:0;width:100%;z-index:1000;background:rgba(13,13,13
 .page-header h1{font-family:var(--font-display);font-size:clamp(2.5rem,6vw,4.5rem);letter-spacing:3px;text-transform:uppercase;background:linear-gradient(180deg,var(--white) 40%,var(--flame));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
 .page-header p{color:var(--cream);max-width:600px;margin:.8rem auto 0;font-size:1rem}
 .rules-layout{display:flex;max-width:1200px;margin:0 auto;padding:2rem 1.5rem;gap:2rem}
-.sidebar{position:sticky;top:5rem;width:240px;flex-shrink:0;height:fit-content;max-height:calc(100vh - 6rem);overflow-y:auto}
+.sidebar{position:sticky;top:var(--ctf-header-clearance);width:240px;flex-shrink:0;height:fit-content;max-height:calc(100vh - var(--ctf-header-clearance) - 1rem);max-height:calc(100dvh - var(--ctf-header-clearance) - 1rem);overflow-y:auto}
 .sidebar a{display:block;font-family:var(--font-label);font-weight:600;font-size:.85rem;letter-spacing:1px;text-transform:uppercase;color:var(--ash);padding:.5rem .8rem;border-left:2px solid transparent;transition:all .2s}
 .sidebar a[hidden]{display:none}
 .sidebar a:hover,.sidebar a.active{color:var(--flame);border-left-color:var(--flame);background:rgba(255,106,0,.05)}
@@ -295,40 +295,7 @@ body.ctf-nav-pad { padding-top: 0; }
     </ul>
   </div>
 </nav>
-<script>
-(function(){
-  var nav = document.querySelector('nav.ctf-unified');
-  if(!nav) return;
-  var btn = nav.querySelector('.menu-toggle');
-  var list = nav.querySelector('.nav-links');
-  if(!btn || !list) return;
-  function close(){
-    list.classList.remove('open');
-    btn.setAttribute('aria-expanded','false');
-    document.body.classList.remove('ctf-nav-open');
-  }
-  function toggle(){
-    var open = list.classList.toggle('open');
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    document.body.classList.toggle('ctf-nav-open', open);
-  }
-  btn.addEventListener('click', function(e){ e.stopPropagation(); toggle(); });
-  list.addEventListener('click', function(e){
-    if(e.target.tagName === 'A') close();
-  });
-  document.addEventListener('click', function(e){
-    if(!list.classList.contains('open')) return;
-    if(nav.contains(e.target)) return;
-    close();
-  });
-  document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape') close();
-  });
-  window.addEventListener('resize', function(){
-    if(window.innerWidth > 860) close();
-  });
-})();
-</script>
+<script src="assets/js/ctf-unified-nav.js" defer></script>
 <div class="page-header">
 <h1>Official Rulebook</h1>
 <p>Search for a rule, check how a battle resolves, or follow the seven turn phases while you play.</p>
