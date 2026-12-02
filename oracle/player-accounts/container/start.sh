@@ -2,6 +2,10 @@
 set -euo pipefail
 umask 077
 
+if [[ -z ${CTF_ACCOUNTS_HOST:-} && ${NF_HOSTS:-} == *.code.run && $NF_HOSTS != *,* ]]; then
+    export CTF_ACCOUNTS_HOST="$NF_HOSTS"
+fi
+
 state=/var/lib/ctf-accounts
 if ! awk -v state="$state" '$5 == state { found = 1 } END { exit !found }' /proc/self/mountinfo; then
     printf 'Mount a persistent account volume at %s before starting.\n' "$state" >&2

@@ -23,7 +23,7 @@ Expose the container port only through that HTTPS ingress. Use
 
 | Setting | Value |
 | --- | --- |
-| `CTF_ACCOUNTS_HOST` | The exact public hostname, such as the managed provider's assigned hostname. Enter the hostname without a scheme, port, or path. |
+| `CTF_ACCOUNTS_HOST` | The exact public hostname, without a scheme, port, or path. On Northflank the container can use its assigned hostname automatically when the service has one public `code.run` host. |
 | `CTF_ACCOUNTS_MODE` | `sandbox` for an isolated disposable account store or `restored` after staging a verified production backup. |
 | `CTF_ACCOUNTS_SECRET` | A new secret for sandbox, or the original Django secret for production. Store it in the provider's secret settings. The original secret is required for existing recovery codes. |
 | `PORT` | The container's internal HTTP port. The default is `8080`. |
@@ -73,3 +73,11 @@ when OAuth registration is pending.
 
 Test the package with an empty persistent sandbox volume and a disposable
 secret before using any production files.
+
+## Northflank Free Sandbox
+
+Use `northflank-staging.json` in the Northflank template editor for the Default
+Free project. It creates one minimum-size service and a single-writer NVMe
+volume. The provider generates the staging secret. Run the template once and
+verify that the service is healthy and test decks survive a restart.
+The template leaves existing resources alone on subsequent runs.
